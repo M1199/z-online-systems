@@ -1,0 +1,6 @@
+{
+  "name": "SaaS Orders Dashboard",
+  "description": "لوحة تحكم احترافية وعصرية لإدارة ومتابعة طلبات متجرك الإلكتروني بالتحديث الفوري والدعم الكامل للغتين العربية والإنجليزية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
