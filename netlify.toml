@@ -1,0 +1,16 @@
+# Netlify Configuration File
+# This file configures the build settings and redirect rules for deploying your React application on Netlify.
+
+[build]
+  # The command Netlify runs to build your site
+  command = "npm run build"
+  
+  # The directory where the compiled HTML, CSS, and JS files are generated
+  publish = "dist"
+
+# Single Page Application (SPA) Redirect rule
+# Prevents 404 errors when reloading the page or accessing deeper client-side routes directly
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
