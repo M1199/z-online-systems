@@ -100,12 +100,12 @@ export default function WebhookLogger({ language, logs, onClearLogs }: WebhookLo
                   </div>
 
                   {/* Event payload log details */}
-                  <div className={isFailed ? "text-rose-400" : isIncoming ? "text-emerald-400" : "text-orange-400"}>
+                  <div className={isFailed ? "text-rose-400" : isIncoming ? "text-emerald-400" : "text-emerald-400"}>
                     {isIncoming ? (
                       isFailed ? (
                         <span>❌ Order rejected: <span className="text-white font-bold font-sans">Missing customer_name or phone fields! Check your N8N payload fields.</span></span>
                       ) : (
-                        <span>✅ Custom order parsed: <span className="text-white font-bold">{log.orderId}</span> - Product: <span className="text-orange-300">{log.product}</span></span>
+                        <span>✅ Custom order parsed: <span className="text-white font-bold">{log.orderId}</span> - Product: <span className="text-emerald-300">{log.product}</span></span>
                       )
                     ) : (
                       <>

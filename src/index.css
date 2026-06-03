@@ -4,7 +4,7 @@
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", "Cairo", system-ui, -apple-system, sans-serif;
+  --font-sans: "Cairo", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
 }
 
@@ -52,7 +52,14 @@
 }
 
 body {
-  font-family: 'Inter', 'Cairo', sans-serif;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  font-family: 'Cairo', 'Inter', sans-serif;
+}
+
+* {
+  font-family: 'Cairo', 'Inter', sans-serif !important;
+}
+
+code, pre, .font-mono, [class*="font-mono"] {
+  font-family: 'JetBrains Mono', monospace !important;
 }
 

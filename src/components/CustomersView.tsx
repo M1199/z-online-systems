@@ -320,15 +320,18 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       }))
     };
 
-    const targetWebhook = marketingWebhookUrl || 'https://zonlinemy.app.n8n.cloud/webhook-test/datamassag';
+    const targetWebhook = marketingWebhookUrl || 'https://zonline49.app.n8n.cloud/webhook-test/datamassag';
 
     try {
-      const response = await fetch(targetWebhook, {
+      const response = await fetch('/api/proxy', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          url: targetWebhook,
+          payload: payload
+        }),
       });
 
       if (!response.ok) {
@@ -409,17 +412,17 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       {/* Dynamic Dashboard KPI Cards for selected marketing target */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
         {/* Metric 1 */}
-        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-gray-950/40 border border-white dark:border-gray-800/40 bg-white/70 shadow-sm relative overflow-hidden">
+        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-blue-300 dark:border-zinc-800 bg-blue-100/60 shadow-sm relative overflow-hidden">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
               <Users className="h-5 w-5" />
             </div>
             <div className="text-start">
-              <span className="font-sans text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              <span className="font-sans text-xs font-semibold text-gray-500 uppercase tracking-wider">
                 {UI.statsActiveLeads}
               </span>
-              <h3 className="font-sans text-2xl font-black text-gray-900 dark:text-white mt-0.5">
-                {filteredCustomers.length} <span className="text-xs font-normal text-gray-400">{UI.customersLabel}</span>
+              <h3 className="font-sans text-2xl font-black text-gray-950 dark:text-white mt-0.5">
+                {filteredCustomers.length} <span className="text-xs font-normal text-gray-550">{UI.customersLabel}</span>
               </h3>
             </div>
           </div>
@@ -427,17 +430,17 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         </div>
 
         {/* Metric 2 */}
-        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-gray-950/40 border border-white dark:border-gray-800/40 bg-white/70 shadow-sm relative overflow-hidden">
+        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-indigo-300 dark:border-zinc-800 bg-indigo-100/60 shadow-sm relative overflow-hidden">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
               <Coins className="h-5 w-5" />
             </div>
             <div className="text-start">
-              <span className="font-sans text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              <span className="font-sans text-xs font-semibold text-gray-500 uppercase tracking-wider">
                 {UI.statsAvgTicket}
               </span>
-              <h3 className="font-sans text-xl font-black text-gray-900 dark:text-white mt-0.5">
-                {segmentStats.avgSpent.toFixed(0)} <span className="text-xs font-medium text-gray-500">{isRTL ? 'ج.م' : 'EGP'}</span>
+              <h3 className="font-sans text-xl font-black text-gray-955 dark:text-white mt-0.5">
+                {segmentStats.avgSpent.toFixed(0)} <span className="text-xs font-medium text-gray-650">{isRTL ? 'ج.م' : 'EGP'}</span>
               </h3>
             </div>
           </div>
@@ -445,17 +448,17 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         </div>
 
         {/* Metric 3 */}
-        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-gray-950/40 border border-white dark:border-gray-800/40 bg-white/70 shadow-sm relative overflow-hidden">
+        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-teal-300 dark:border-zinc-800 bg-teal-100/60 shadow-sm relative overflow-hidden">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400">
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="text-start">
-              <span className="font-sans text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              <span className="font-sans text-xs font-semibold text-gray-500 uppercase tracking-wider">
                 {UI.statsTotalValue}
               </span>
-              <h3 className="font-sans text-xl font-black text-gray-900 dark:text-white mt-0.5">
-                {segmentStats.totalSegmentsValue.toLocaleString()} <span className="text-xs font-medium text-gray-500">{isRTL ? 'ج.م' : 'EGP'}</span>
+              <h3 className="font-sans text-xl font-black text-gray-955 dark:text-white mt-0.5">
+                {segmentStats.totalSegmentsValue.toLocaleString()} <span className="text-xs font-medium text-gray-650">{isRTL ? 'ج.م' : 'EGP'}</span>
               </h3>
             </div>
           </div>
@@ -464,7 +467,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Target Audience Segment Presets (Tabs) */}
-      <div className="backdrop-blur-md rounded-3xl border border-white dark:border-gray-800/40 bg-white/70 dark:bg-gray-950/20 p-4.5 shadow-sm text-start">
+      <div className="backdrop-blur-md rounded-3xl border border-indigo-100/80 dark:border-gray-800/40 bg-indigo-50/30 dark:bg-gray-950/20 p-4.5 shadow-sm text-start">
         <div className="flex items-center gap-2 mb-3">
           <span className="relative flex h-2 w-2">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
@@ -529,7 +532,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Primary Analytics, Filtering controls Panel */}
-      <div className="backdrop-blur-md rounded-3xl border border-white dark:border-gray-800/40 bg-white/70 dark:bg-gray-950/40 shadow-sm p-6 text-start">
+      <div className="backdrop-blur-md rounded-3xl border border-indigo-100/60 dark:border-gray-800/40 bg-slate-50/80 dark:bg-gray-950/40 shadow-sm p-6 text-start">
         
         {/* Row 1: Search & Governorate & Status & Action buttons */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-4">
@@ -722,11 +725,11 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Main Derived Customers Table */}
-      <div className="backdrop-blur-md overflow-hidden rounded-3xl border border-white dark:border-gray-800/40 bg-white/70 dark:bg-gray-950/40 shadow-sm text-start">
+      <div className="backdrop-blur-md overflow-hidden rounded-3xl border border-indigo-200 dark:border-zinc-805 bg-gradient-to-br from-indigo-100/60 via-indigo-50/40 to-purple-100/50 dark:bg-zinc-950/80 shadow-sm text-start">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-start text-sm">
             <thead>
-              <tr className="border-b border-gray-100 bg-[#0c0f17]/[0.02] text-xs font-bold text-gray-500 dark:border-gray-800/40 dark:bg-gray-900/20 dark:text-gray-400 uppercase tracking-wider">
+              <tr className="border-b border-indigo-100 bg-indigo-100/40 text-xs font-bold text-gray-700 dark:border-gray-800/40 dark:bg-gray-900/20 dark:text-gray-400 uppercase tracking-wider">
                 <th className="px-5 py-4 w-12 text-center">
                   <input
                     type="checkbox"
@@ -864,9 +867,9 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Target Campaign Messaging Panel (Leverages Selected Customer Data) */}
-      <div className="backdrop-blur-md rounded-3xl border border-white dark:border-gray-800/40 bg-white/70 dark:bg-gray-950/40 shadow-sm p-6 text-start">
+      <div className="backdrop-blur-md rounded-3xl border border-[#b2eae0]/80 dark:border-gray-800/40 bg-[#ebfbf8]/50 dark:bg-gray-950/40 shadow-sm p-6 text-start">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 shrink-0">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 shrink-0">
             <Sparkle className="h-5 w-5 animate-spin" style={{ animationDuration: '6s' }} />
           </div>
           <div className="space-y-1.5 flex-1">

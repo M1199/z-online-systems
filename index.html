@@ -1,11 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>لوحة تحكم الطلبات الذكية | SaaS Orders Dashboard</title>
+    <meta name="theme-color" content="#6366f1" />
+    <meta name="description" content="سوق برو - النظام اللوجستي المتطور لإدارة ومعالجة ومزامنة الطلبات السحابية وتتبع العملاء لحظياً" />
+    <meta name="keywords" content="سوق برو, لوحة تحكم الطلبات, سوبابيس, وب هوك, لوجستيات, إدارة مخازن, SaaS, CRM" />
+    <title>لوحة تحكم سوق برو اللوجستية | SouqPro Hub</title>
+    
+    <!-- Preconnect hints to speed up Cairo & Inter web font downloads -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    
+    <script>
+      (function() {
+        var savedTheme = localStorage.getItem('theme') || 'light';
+        if (savedTheme === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.backgroundColor = '#000000';
+        } else {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.style.backgroundColor = '#edf1f6';
+        }
+      })();
+    </script>
   </head>
-  <body>
+  <body class="antialiased selection:bg-indigo-550 selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

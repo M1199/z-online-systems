@@ -1,25 +1,29 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { translations } from './translations';
-import { supabase } from './supabaseClient';
+import { dbClient as database } from './dbClient';
 import { Order, OrderStatus, NotificationItem } from './types';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import StatsCards from './components/StatsCards';
 import OrdersTable from './components/OrdersTable';
-import ReportsView from './components/ReportsView';
-import CustomersView from './components/CustomersView';
-import SettingsView from './components/SettingsView';
+import ErrorBoundary from './components/ErrorBoundary';
+
+// Lazy load non-critical view screens for fast initial page load and code splitting
+const ReportsView = lazy(() => import('./components/ReportsView'));
+const CustomersView = lazy(() => import('./components/CustomersView'));
+const SettingsView = lazy(() => import('./components/SettingsView'));
+const CloudDatabaseView = lazy(() => import('./components/CloudDatabaseView'));
+
 import WebhookLogger, { WebhookLog } from './components/WebhookLogger';
 import GoogleSheetsView from './components/GoogleSheetsView';
-import SupabaseView from './components/SupabaseView';
 import { AlertCircle, CheckCircle2, RefreshCw, Calendar, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-// Normalize incoming Supabase columns defensively to fit system types
-const mapSupabaseRow = (row: any): Order => {
+// Normalize incoming Database columns defensively to fit system types
+const mapDatabaseRow = (row: any): Order => {
   return {
-    id: row.id ? String(row.id) : `SB-${Math.floor(Math.random() * 10000)}`,
-    customerName: row.customer_name || row.customerName || row.name || 'عميل Supabase',
+    id: row.id ? String(row.id) : `DB-${Math.floor(Math.random() * 10000)}`,
+    customerName: row.customer_name || row.customerName || row.name || 'عميل السحابة',
     phone: row.phone || row.phone_number || 'غير متوفر',
     product: row.product_name || row.product || 'iPhone 16',
     price: Number(row.price) || 0,
@@ -72,19 +76,36 @@ function playElegantChime() {
   }
 }
 
+// Resilient skeleton fallback loader for lazy loaded layouts
+function ViewLoader() {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 bg-white/50 dark:bg-zinc-950/40 rounded-3xl p-8 border border-gray-100 dark:border-zinc-800/65 shadow-sm animate-pulse min-h-[350px]">
+      <div className="h-8 w-8 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin mb-4" />
+      <div className="h-4 bg-gray-200 dark:bg-zinc-800 rounded w-48 mb-2.5" />
+      <div className="h-3 bg-gray-200 dark:bg-zinc-800 rounded w-32" />
+    </div>
+  );
+}
+
 export default function App() {
   // State variables synchronized across tabs
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    return (localStorage.getItem('theme') as 'light' | 'dark') || 'light';
+  });
   const [activeTab, setActiveTab ] = useState<'orders' | 'reports' | 'customers' | 'settings'>('orders');
   const [searchQuery, setSearchQuery] = useState('');
-  const [dataSource, setDataSource] = useState<'local' | 'sheets' | 'supabase'>('local');
+  const [dataSource, setDataSource] = useState<'local' | 'sheets' | 'supabase'>(() => {
+    return (localStorage.getItem('dataSource') as any) || 'supabase';
+  });
   
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [webhookUrl, setWebhookUrl] = useState('https://zonlinemy.app.n8n.cloud/webhook-test/2ebb71ad-8763-4dd1-aeed-73b5c15f4d82');
+  const [webhookUrl, setWebhookUrl] = useState(() => {
+    return localStorage.getItem('webhookUrl') || 'https://zonline49.app.n8n.cloud/webhook-test/datamassag';
+  });
   const [playNotificationSound, setPlayNotificationSound] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [autoRefreshDuration, setAutoRefreshDuration] = useState(5); // in seconds (5 seconds by default)
@@ -103,14 +124,35 @@ export default function App() {
     return localStorage.getItem('sidebarCollapsed') === 'true';
   });
   const [marketingWebhookUrl, setMarketingWebhookUrl] = useState(() => {
-    return localStorage.getItem('marketingWebhookUrl') || 'https://zonlinemy.app.n8n.cloud/webhook-test/datamassag';
+    return localStorage.getItem('marketingWebhookUrl') || 'https://zonline49.app.n8n.cloud/webhook-test/datamassag';
   });
   const [supabaseUrl, setSupabaseUrl] = useState(() => {
-    return localStorage.getItem('supabaseUrl') || '';
+    return localStorage.getItem('supabaseUrl') || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
   });
   const [supabaseKey, setSupabaseKey] = useState(() => {
-    return localStorage.getItem('supabaseKey') || '';
+    return localStorage.getItem('supabaseKey') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
   });
+
+  // Automatically migrate connection settings to the user's explicit Supabase values
+  useEffect(() => {
+    const currentStoredUrl = localStorage.getItem('supabaseUrl');
+    const isOldOrEmpty = !currentStoredUrl || currentStoredUrl.includes('nyijjorepefyrqpxyvfv') || currentStoredUrl === '';
+    if (isOldOrEmpty) {
+      localStorage.setItem('dataSource', 'supabase');
+      localStorage.setItem('supabaseUrl', 'https://pnvyqyocpabnjaicwxsm.supabase.co');
+      localStorage.setItem('supabaseKey', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A');
+      localStorage.setItem('dbUrl', 'https://pnvyqyocpabnjaicwxsm.supabase.co');
+      localStorage.setItem('dbKey', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A');
+      localStorage.setItem('marketingWebhookUrl', 'https://zonline49.app.n8n.cloud/webhook-test/datamassag');
+      localStorage.setItem('webhookUrl', 'https://zonline49.app.n8n.cloud/webhook-test/datamassag');
+      
+      setDataSource('supabase');
+      setSupabaseUrl('https://pnvyqyocpabnjaicwxsm.supabase.co');
+      setSupabaseKey('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A');
+      setMarketingWebhookUrl('https://zonline49.app.n8n.cloud/webhook-test/datamassag');
+      setWebhookUrl('https://zonline49.app.n8n.cloud/webhook-test/datamassag');
+    }
+  }, []);
 
   // Dynamic Admin Profile States
   const [adminName, setAdminName] = useState(() => {
@@ -158,46 +200,67 @@ export default function App() {
   // Toggle dark/light document metadata theme class
   useEffect(() => {
     const root = window.document.documentElement;
+    localStorage.setItem('theme', theme);
     if (theme === 'dark') {
       root.classList.add('dark');
-      root.style.backgroundColor = '#0c0f17';
+      root.style.backgroundColor = '#000000';
     } else {
       root.classList.remove('dark');
       root.style.backgroundColor = '#edf1f6';
     }
   }, [theme]);
 
-  // Load initial orders directly from Supabase on mount
+  // Load initial orders directly from Cloud Database or localStorage on mount
   useEffect(() => {
-    const initSupabase = async () => {
+    const baselineDemoOrders: Order[] = [];
+
+    const initDatabase = async () => {
       setIsLoading(true);
       setError(null);
+
+      if (dataSource !== 'supabase') {
+        const savedLocal = localStorage.getItem('localOrders');
+        if (savedLocal) {
+          try {
+            setOrders(JSON.parse(savedLocal));
+          } catch (e) {
+            setOrders(baselineDemoOrders);
+            localStorage.setItem('localOrders', JSON.stringify(baselineDemoOrders));
+          }
+        } else {
+          setOrders(baselineDemoOrders);
+          localStorage.setItem('localOrders', JSON.stringify(baselineDemoOrders));
+        }
+        setIsLoading(false);
+        return;
+      }
+
+      // Cloud Database mode
       try {
-        // Retrieve directly from Supabase orders table, ordering descending (newest to oldest)
-        const { data, error: sbError } = await supabase
+        const { data, error: dbError } = await database
           .from('orders')
           .select('*')
           .order('id', { ascending: false });
 
-        if (sbError) throw sbError;
+        if (dbError) throw dbError;
 
         if (data) {
-          const mapped = data.map(mapSupabaseRow);
+          const mapped = data.map(mapDatabaseRow);
           setOrders(mapped);
         }
       } catch (err: any) {
-        console.error('Failed loading initial Supabase orders:', err);
+        console.error('Failed loading initial Cloud Database orders:', err);
         setError(
           language === 'ar'
-            ? `فشل الاتصال بقاعدة بيانات Supabase: ${err.message || 'يرجى مراجعة إعدادات جدول orders وصلاحيات RLS.'}`
-            : `Could not connect to Supabase: ${err.message || 'Please check your connection and the "orders" table schema.'}`
+            ? `فشل الاتصال بقاعدة البيانات السحابية: ${err.message || 'يرجى مراجعة إعدادات جدول orders وصلاحيات الوصول.'}`
+            : `Could not connect to Cloud Database: ${err.message || 'Please check your connection and the "orders" table schema.'}`
         );
       } finally {
         setIsLoading(false);
       }
     };
 
-    initSupabase();
+    initDatabase();
 
     // Load initial server developer logs once
     const loadLogs = async () => {
@@ -212,7 +275,14 @@ export default function App() {
       }
     };
     loadLogs();
-  }, [language]);
+  }, [language, dataSource, supabaseUrl, supabaseKey]);
+
+  // Synchronize local mode orders to localStorage when changed
+  useEffect(() => {
+    if (dataSource === 'local' && orders.length > 0) {
+      localStorage.setItem('localOrders', JSON.stringify(orders));
+    }
+  }, [orders, dataSource]);
 
   // Handle active polling for live developer console log updates from backend API
   useEffect(() => {
@@ -233,32 +303,47 @@ export default function App() {
     return () => clearInterval(interval);
   }, [autoRefresh, autoRefreshDuration]);
 
-  // Handle manual update trigger with actual backend sync fetching direct from Supabase
+  // Handle manual update trigger with actual backend sync fetching direct from Cloud Database
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
+
+    if (dataSource !== 'supabase') {
+      setTimeout(() => {
+        setIsRefreshing(false);
+        playElegantChime();
+        setToastMessage({
+          ar: `🟢 تم تحديث النظام الداخلي ومصادر الإحصاءات بنجاح!`,
+          en: `🟢 Local data feed and segment trackers synchronized successfully!`
+        });
+        setTimeout(() => setToastMessage(null), 3500);
+      }, 500);
+      return;
+    }
+
     try {
-      const { data, error: sbError } = await supabase
+      const { data, error: dbError } = await database
         .from('orders')
         .select('*')
         .order('id', { ascending: false });
 
-      if (sbError) throw sbError;
+      if (dbError) throw dbError;
 
       if (data) {
-        const mapped = data.map(mapSupabaseRow);
+        const mapped = data.map(mapDatabaseRow);
         setOrders(mapped);
+        setError(null);
 
         // Chime sound if sound is on
         playElegantChime();
 
         setToastMessage({
-          ar: `🟢 تم تحديث ومزامنة البيانات وتصنيف العملاء ومصادرهم من Supabase بنجاح!`,
-          en: `🟢 All order segments & sources synchronized successfully from Supabase!`
+          ar: `🟢 تم تحديث ومزامنة البيانات وتصنيف العملاء ومصادرهم من قاعدة البيانات السحابية بنجاح!`,
+          en: `🟢 All order segments & sources synchronized successfully from Cloud Database!`
         });
         setTimeout(() => setToastMessage(null), 3500);
       }
     } catch (err: any) {
-      console.error("Failed manual sync refresh from Supabase:", err);
+      console.error("Failed manual sync refresh from Cloud Database:", err);
       setToastMessage({
         ar: `❌ فشل المزامنة التلقائية: ${err.message || 'مشكلة في الاتصال'}`,
         en: `❌ Sync failed: ${err.message || 'Connection issue'}`
@@ -283,25 +368,27 @@ export default function App() {
     const orderItem = orders.find(o => o.id === orderId);
     const timestamp = new Date().toISOString();
     
-    // 1. First, persist the updated status to the live Supabase Database
-    try {
-      const { error: sbError } = await supabase
-        .from('orders')
-        .update({ status: nextStatus })
-        .eq('id', orderId);
-
-      if (sbError) throw sbError;
-    } catch (err) {
-      console.warn("Could not save updated status to Supabase database directly:", err);
-      // Fallback persist the updated status to the local Express backend DB as secondary backup
+    // 1. First, persist the updated status to the live Datastore if in Cloud Database mode
+    if (dataSource === 'supabase') {
       try {
-        await fetch(`/api/orders/${orderId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: nextStatus })
-        });
-      } catch (err2) {
-        console.warn("Could not save updated status to backup express server database:", err2);
+        const { error: dbError } = await database
+          .from('orders')
+          .update({ status: nextStatus })
+          .eq('id', orderId);
+
+        if (dbError) throw dbError;
+      } catch (err) {
+        console.warn("Could not save updated status to Cloud Database directly:", err);
+        // Fallback persist the updated status to the local Express backend DB as secondary backup
+        try {
+          await fetch(`/api/orders/${orderId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: nextStatus })
+          });
+        } catch (err2) {
+          console.warn("Could not save updated status to backup express server database:", err2);
+        }
       }
     }
 
@@ -328,13 +415,16 @@ export default function App() {
     let httpStatus = 200;
     
     try {
-      // Fire actual HTTP POST to the webhookUrl (n8n Webhook Test URL)
-      const response = await fetch(webhookUrl, {
+      // Fire actual HTTP POST to the webhookUrl via our server action proxy to secure delivery without CORS restriction
+      const response = await fetch('/api/proxy', {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
-        body: rawPayload
+        body: JSON.stringify({
+          url: webhookUrl,
+          payload: payloadObj
+        })
       });
       httpStatus = response.status;
     } catch (err: any) {
@@ -378,15 +468,25 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Helper action to delete order permanent directly in Supabase
+  // Helper action to delete order permanent directly
   const handleDeleteOrder = async (orderId: string) => {
+    if (dataSource !== 'supabase') {
+      setOrders(prev => prev.filter(o => o.id !== orderId));
+      setToastMessage({
+        ar: `❌ تم حذف الطلب المالي ${orderId} نهائياً`,
+        en: `❌ Permanently deleted record ${orderId}`
+      });
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
+
     try {
-      const { error: sbError } = await supabase
+      const { error: dbError } = await database
         .from('orders')
         .delete()
         .eq('id', orderId);
 
-      if (sbError) throw sbError;
+      if (dbError) throw dbError;
 
       setOrders(prev => prev.filter(o => o.id !== orderId));
       setToastMessage({
@@ -395,12 +495,27 @@ export default function App() {
       });
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err) {
-      console.error("Could not delete from Supabase:", err);
+      console.error("Could not delete from Cloud Database:", err);
     }
   };
 
-  // Import dynamic spreadsheet rows to the primary databases directly in Supabase
+  // Import dynamic spreadsheet rows to the primary databases
   const handleImportToLocalSystem = async (gsOrder: Order) => {
+    if (dataSource !== 'supabase') {
+      const newLocalOrder: Order = {
+        ...gsOrder,
+        id: gsOrder.id || `LOCAL-${Math.floor(Math.random() * 10000)}`,
+        date: gsOrder.date || new Date().toLocaleString()
+      };
+      setOrders(prev => [newLocalOrder, ...prev]);
+      setToastMessage({
+        ar: `📥 تم استيراد الطلب للعميل ${gsOrder.customerName} إلى النظام المحلي بنجاح!`,
+        en: `📥 Imported order for ${gsOrder.customerName} into local storage successfully!`
+      });
+      setTimeout(() => setToastMessage(null), 3500);
+      return;
+    }
+
     try {
       const rawPayload = {
         customer_name: gsOrder.customerName,
@@ -414,7 +529,7 @@ export default function App() {
         created_at: new Date().toISOString()
       };
       
-      const { data, error: insertError } = await supabase
+      const { data, error: insertError } = await database
         .from('orders')
         .insert([rawPayload])
         .select();
@@ -422,12 +537,12 @@ export default function App() {
       if (insertError) throw insertError;
 
       setToastMessage({
-        ar: `📥 تم استيراد الطلب للعميل ${gsOrder.customerName} إلى قاعدة Supabase بنجاح!`,
-        en: `📥 Imported order for ${gsOrder.customerName} into Supabase successfully!`
+        ar: `📥 تم استيراد الطلب للعميل ${gsOrder.customerName} إلى قاعدة البيانات السحابية بنجاح!`,
+        en: `📥 Imported order for ${gsOrder.customerName} into Cloud Database successfully!`
       });
       setTimeout(() => setToastMessage(null), 3500);
     } catch (err) {
-      console.warn("Failed importing Google Sheet item to primary Supabase database:", err);
+      console.warn("Failed importing Google Sheet item to primary Cloud Database:", err);
     }
   };
 
@@ -446,7 +561,7 @@ export default function App() {
 
   return (
     <div 
-      className={`min-h-screen bg-[#edf1f6] text-gray-800 transition-colors duration-300 dark:bg-[#0c0f17] dark:text-gray-200 flex flex-col md:flex-row`} 
+      className={`min-h-screen bg-[#edf1f6] text-gray-800 dark:bg-black dark:text-gray-200 flex flex-col md:flex-row`} 
       dir={isRTL ? "rtl" : "ltr"}
     >
       {/* Sidebar layout component */}
@@ -537,12 +652,12 @@ export default function App() {
             </div>
             
             {/* Quick date display badge */}
-            <div className="flex items-center gap-2.5 rounded-2xl bg-orange-500/10 p-2.5 px-4.5 border border-orange-500/15 w-fit select-none shrink-0 shadow-sm shadow-orange-500/5">
+            <div className="flex items-center gap-2.5 rounded-2xl bg-emerald-500/10 p-2.5 px-4.5 border border-emerald-500/15 w-fit select-none shrink-0 shadow-sm shadow-emerald-500/5">
               <span className="relative flex h-2 w-2 select-none">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75"></span>
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500"></span>
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
               </span>
-              <span className="font-sans text-xs font-bold text-orange-600 dark:text-orange-400 flex items-center gap-2">
+              <span className="font-sans text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
                 <Calendar className="h-3.5 w-3.5" />
                 <span>
                   {currentTime.toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
@@ -552,7 +667,7 @@ export default function App() {
                     year: 'numeric'
                   })}
                 </span>
-                <span className="text-orange-300 dark:text-orange-700/80">|</span>
+                <span className="text-emerald-300 dark:text-emerald-700/80">|</span>
                 <Clock className="h-3.5 w-3.5" />
                 <span className="font-mono">
                   {currentTime.toLocaleTimeString(language === 'ar' ? 'ar-EG' : 'en-US', {
@@ -568,13 +683,54 @@ export default function App() {
 
 
           {/* Direct Supabase Database Loading & Error View States */}
-          {isLoading && orders.length === 0 ? (
+          {activeTab === 'settings' ? (
+            <motion.div
+              key="settings-group"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <ErrorBoundary>
+                <Suspense fallback={<ViewLoader />}>
+                  <SettingsView
+                    language={language}
+                    webhookUrl={webhookUrl}
+                    setWebhookUrl={setWebhookUrl}
+                    playNotificationSound={playNotificationSound}
+                    setPlayNotificationSound={setPlayNotificationSound}
+                    autoRefreshDuration={autoRefreshDuration}
+                    setAutoRefreshDuration={setAutoRefreshDuration}
+                    adminName={adminName}
+                    setAdminName={setAdminName}
+                    adminAvatar={adminAvatar}
+                    setAdminAvatar={setAdminAvatar}
+                    adminRole={adminRole}
+                    setAdminRole={setAdminRole}
+                    appName={appName}
+                    setAppName={setAppName}
+                    marketingWebhookUrl={marketingWebhookUrl}
+                    setMarketingWebhookUrl={setMarketingWebhookUrl}
+                    supabaseUrl={supabaseUrl}
+                    setSupabaseUrl={setSupabaseUrl}
+                    supabaseKey={supabaseKey}
+                    setSupabaseKey={setSupabaseKey}
+                    sidebarColor={sidebarColor}
+                    setSidebarColor={setSidebarColor}
+                    appLogo={appLogo}
+                    setAppLogo={setAppLogo}
+                    dataSource={dataSource}
+                    setDataSource={setDataSource}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            </motion.div>
+          ) : isLoading && orders.length === 0 ? (
             <div className="space-y-4 py-12 text-center bg-white dark:bg-[#111625] rounded-3xl p-8 border border-gray-100 dark:border-gray-800/40 shadow-sm">
               <div className="relative flex items-center justify-center mx-auto h-12 w-12 rounded-full bg-indigo-50 dark:bg-indigo-950/30">
                 <RefreshCw className="h-5 w-5 text-indigo-500 animate-spin" />
               </div>
               <p className="font-sans text-xs font-bold text-gray-500 dark:text-gray-400">
-                {language === 'ar' ? 'جاري الاتصال الآمن بسيرفر Supabase لتهيئة ومزامنة البيانات اللحظية...' : 'Securing live connection with Supabase to sync incoming ledger orders...'}
+                {language === 'ar' ? 'جاري الاتصال الآمن بقاعدة البيانات السحابية لتهيئة ومزامنة البيانات اللحظية...' : 'Securing live connection with cloud database to sync incoming ledger orders...'}
               </p>
               {/* Animated modern skeletons */}
               <div className="space-y-3 max-w-md mx-auto pt-6">
@@ -588,7 +744,7 @@ export default function App() {
               <div className="flex items-center gap-3">
                 <AlertCircle className="h-6 w-6 text-rose-500" />
                 <h4 className="font-sans text-sm font-bold text-rose-600 dark:text-rose-400">
-                  {language === 'ar' ? 'عذرًا، حدث خطأ أثناء تكوين اتصال قاعدة البيانات اللحظية' : 'Live Database Link Issues'}
+                  {language === 'ar' ? 'عذرًا، حدث خطأ أثناء ربط مزامنة السحابة والبيانات' : 'Live Database Link Issues'}
                 </h4>
               </div>
               
@@ -596,87 +752,201 @@ export default function App() {
                 {error}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2 pt-2">
+              {(error.includes("public.orders") || error.includes("orders") || error.includes("relation") || error.includes("cache")) && (
+                <div className="mt-4 pt-4 border-t border-rose-500/10 space-y-3">
+                  <p className="font-sans text-[11px] font-bold text-gray-650 dark:text-gray-300 leading-relaxed">
+                    {language === 'ar' 
+                      ? "💡 سبب المشكلة: لقد تم الاتصال بمشروعك في Supabase بنجاح ولكن جدول الطلبات 'orders' غير موجود بقاعدة بياناتك. يرجى إنشاء الجدول وتفعيل السياسات بنسخ هذا الكود ولصقه في قسم الـ SQL Editor في لوحة تحكم سوبابيس (Supabase) ثم تشغيله (Run):" 
+                      : "💡 Cause of error: You connected to Supabase successfully, but the 'orders' table is missing. Execute this script inside your Supabase Project SQL Editor to build it and enable public permissions:"}
+                  </p>
+                  
+                  {/* SQL copy box */}
+                  <div className="rounded-xl bg-gray-950 p-4 border border-gray-900 max-w-2xl text-left font-mono text-[10px] text-gray-400 relative overflow-hidden">
+                    <div className="absolute top-2 right-2">
+                      <button
+                        onClick={() => {
+                          const sqlText = `-- 1. إنشاء جدول الطلبات في قاعدة البيانات
+CREATE TABLE IF NOT EXISTS public.orders (
+  id BIGSERIAL PRIMARY KEY,
+  customer_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  address TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  price NUMERIC NOT NULL DEFAULT 0,
+  visit_source TEXT,
+  customer_type TEXT,
+  payment_method TEXT,
+  notes TEXT,
+  status TEXT DEFAULT 'new',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- 2. تفعيل صلاحيات الوصول العام وإلغاء حماية الوصول لضمان الاتصال وقراءة وتحديث البيانات من التطبيق
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public read" ON public.orders;
+DROP POLICY IF EXISTS "Allow public insert" ON public.orders;
+DROP POLICY IF EXISTS "Allow public update" ON public.orders;
+DROP POLICY IF EXISTS "Allow public delete" ON public.orders;
+
+CREATE POLICY "Allow public read" ON public.orders FOR SELECT USING (true);
+CREATE POLICY "Allow public insert" ON public.orders FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public update" ON public.orders FOR UPDATE USING (true);
+CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`;
+                          navigator.clipboard.writeText(sqlText);
+                          alert(language === 'ar' ? '✓ تم نسخ الكود بنجاح!' : '✓ Code copied!');
+                        }}
+                        type="button"
+                        className="rounded-lg bg-gray-800 hover:bg-gray-750 px-2.5 py-1 text-[10px] text-white font-bold cursor-pointer"
+                      >
+                        {language === 'ar' ? 'نسخ كود التهيئة' : 'Copy SQL'}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto whitespace-pre leading-relaxed font-mono text-[9px]">
+{`CREATE TABLE IF NOT EXISTS public.orders (
+  id BIGSERIAL PRIMARY KEY,
+  customer_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  address TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  price NUMERIC NOT NULL DEFAULT 0,
+  visit_source TEXT,
+  customer_type TEXT,
+  payment_method TEXT,
+  notes TEXT,
+  status TEXT DEFAULT 'new',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow public read" ON public.orders;
+DROP POLICY IF EXISTS "Allow public insert" ON public.orders;
+DROP POLICY IF EXISTS "Allow public update" ON public.orders;
+DROP POLICY IF EXISTS "Allow public delete" ON public.orders;
+CREATE POLICY "Allow public read" ON public.orders FOR SELECT USING (true);
+CREATE POLICY "Allow public insert" ON public.orders FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public update" ON public.orders FOR UPDATE USING (true);
+CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button 
                   onClick={handleManualRefresh}
                   className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-xs font-bold transition duration-200 cursor-pointer shadow-md shadow-indigo-500/25"
                 >
-                  {language === 'ar' ? 'إعادة محاولة الربط بـ Supabase' : 'Retry Database Link'}
+                  {language === 'ar' ? 'إعادة محاولة الربط السحابي' : 'Retry Database Link'}
+                </button>
+
+                <button 
+                  onClick={() => {
+                    setError(null);
+                    setDataSource('local');
+                    localStorage.setItem('dataSource', 'local');
+                  }}
+                  className="rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-800 dark:bg-gray-800 dark:hover:bg-gray-750 dark:text-gray-200 px-5 py-2.5 text-xs font-bold transition duration-200 cursor-pointer"
+                >
+                  {language === 'ar' ? 'التحويل للنظام التجريبي (أوفلاين ديمو)' : 'Switch to Demo/Offline Mode'}
+                </button>
+
+                <button 
+                  onClick={() => setActiveTab('settings')}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 text-xs font-bold transition duration-200 cursor-pointer shadow-md shadow-emerald-600/15"
+                >
+                  {language === 'ar' ? 'فتح الإعدادات ⚙️' : 'Open Settings ⚙️'}
                 </button>
               </div>
             </div>
           ) : (
-            <>
-              {/* Standard Integrated Orders View vs Supabase Direct View */}
+            <AnimatePresence mode="wait">
+              {/* Standard Integrated Orders View vs Database Direct View */}
               {activeTab === 'orders' && dataSource === 'local' && (
-                <div className="space-y-6">
-                  {/* Stat Indicators Section */}
-                  <StatsCards language={language} orders={orders} />
+                <motion.div
+                  key="orders-local"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.2 }}
+                  className="space-y-6"
+                >
+                  <ErrorBoundary>
+                    {/* Stat Indicators Section */}
+                    <StatsCards language={language} orders={orders} />
 
-                  {/* Data Table with actions */}
-                  <OrdersTable
-                    language={language}
-                    orders={orders}
-                    onUpdateStatus={handleUpdateStatus}
-                    onDeleteOrder={handleDeleteOrder}
-                    searchQuery={searchQuery}
-                  />
-                </div>
+                    {/* Data Table with actions */}
+                    <OrdersTable
+                      language={language}
+                      orders={orders}
+                      onUpdateStatus={handleUpdateStatus}
+                      onDeleteOrder={handleDeleteOrder}
+                      searchQuery={searchQuery}
+                    />
+                  </ErrorBoundary>
+                </motion.div>
               )}
 
               {activeTab === 'orders' && dataSource === 'supabase' && (
-                <div className="space-y-6">
-                  <SupabaseView
-                    language={language}
-                    playNotificationChime={playElegantChime}
-                    onImportToSystem={handleImportToLocalSystem}
-                    onOrdersChange={setOrders}
-                  />
-                </div>
+                <motion.div
+                  key="orders-supabase"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.2 }}
+                  className="space-y-6"
+                >
+                  <ErrorBoundary>
+                    <Suspense fallback={<ViewLoader />}>
+                      <CloudDatabaseView
+                        language={language}
+                        playNotificationChime={playElegantChime}
+                        onImportToSystem={handleImportToLocalSystem}
+                        onOrdersChange={setOrders}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
+                </motion.div>
               )}
 
               {activeTab === 'reports' && (
-                <ReportsView language={language} orders={orders} theme={theme} />
+                <motion.div
+                  key="reports"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <ErrorBoundary>
+                    <Suspense fallback={<ViewLoader />}>
+                      <ReportsView language={language} orders={orders} theme={theme} />
+                    </Suspense>
+                  </ErrorBoundary>
+                </motion.div>
               )}
 
               {activeTab === 'customers' && (
-                <CustomersView 
-                  language={language} 
-                  orders={orders} 
-                  marketingWebhookUrl={marketingWebhookUrl}
-                />
+                <motion.div
+                  key="customers"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <ErrorBoundary>
+                    <Suspense fallback={<ViewLoader />}>
+                      <CustomersView 
+                        language={language} 
+                        orders={orders} 
+                        marketingWebhookUrl={marketingWebhookUrl}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
+                </motion.div>
               )}
-
-              {activeTab === 'settings' && (
-                <SettingsView
-                  language={language}
-                  webhookUrl={webhookUrl}
-                  setWebhookUrl={setWebhookUrl}
-                  playNotificationSound={playNotificationSound}
-                  setPlayNotificationSound={setPlayNotificationSound}
-                  autoRefreshDuration={autoRefreshDuration}
-                  setAutoRefreshDuration={setAutoRefreshDuration}
-                  adminName={adminName}
-                  setAdminName={setAdminName}
-                  adminAvatar={adminAvatar}
-                  setAdminAvatar={setAdminAvatar}
-                  adminRole={adminRole}
-                  setAdminRole={setAdminRole}
-                  appName={appName}
-                  setAppName={setAppName}
-                  marketingWebhookUrl={marketingWebhookUrl}
-                  setMarketingWebhookUrl={setMarketingWebhookUrl}
-                  supabaseUrl={supabaseUrl}
-                  setSupabaseUrl={setSupabaseUrl}
-                  supabaseKey={supabaseKey}
-                  setSupabaseKey={setSupabaseKey}
-                  sidebarColor={sidebarColor}
-                  setSidebarColor={setSidebarColor}
-                  appLogo={appLogo}
-                  setAppLogo={setAppLogo}
-                />
-              )}
-            </>
+            </AnimatePresence>
           )}
 
           {/* WebhookLogger is completely hidden per user requirement */}

@@ -60,7 +60,7 @@ export default function OrdersTable({
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<any>(null);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -202,7 +202,7 @@ export default function OrdersTable({
       </div>
 
       {/* Main Core Orders Table container */}
-      <div className="backdrop-blur-md overflow-hidden rounded-3xl border border-white dark:border-gray-800/40 bg-white/70 dark:bg-gray-950/40 shadow-sm">
+      <div className="backdrop-blur-md overflow-hidden rounded-3xl border border-blue-300 dark:border-zinc-800 bg-gradient-to-br from-blue-100/60 via-blue-50/40 to-indigo-100/50 dark:bg-zinc-950/80 shadow-md">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-start text-sm">
             <thead>
@@ -278,7 +278,7 @@ export default function OrdersTable({
                         return (
                           <div className="mt-1 flex flex-col gap-1 text-start" dir={isRTL ? "rtl" : "ltr"}>
                             <span className="inline-flex items-center gap-1 font-sans text-[10px] font-bold text-gray-500 dark:text-gray-400">
-                              <Calendar className="h-3 w-3 text-orange-500 shrink-0" />
+                              <Calendar className="h-3 w-3 text-emerald-500 shrink-0" />
                               <span>{dt.date}</span>
                             </span>
                             {dt.time && (

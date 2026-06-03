@@ -357,7 +357,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
             <h4 className="font-sans text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
               📣 {language === 'ar' ? "إحصائيات قنوات وجذب حركة زوار المبيعات والتسويق" : "Traffic Conversion Channels & Customer Sources"}
             </h4>
-            <span className="font-sans text-[10px] font-bold px-2 py-1 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 animate-pulse">
+            <span className="font-sans text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 animate-pulse">
               {language === 'ar' ? "حساب فوري للأرقام" : "Instant Lead Analytics"}
             </span>
           </div>

@@ -445,6 +445,50 @@ async function startServer() {
     res.json({ success: true, message: "Developer Event console wiped successfully" });
   });
 
+  // 8. Proxy outbound requests to bypass browser CORS constraints and serverless timeouts
+  app.post("/api/proxy", async (req, res) => {
+    try {
+      const { url, payload } = req.body;
+      if (!url) {
+        return res.status(400).json({ success: false, error: "Missing destination 'url' parameter" });
+      }
+
+      console.log(`[Proxy Link] forwarding request to external target: ${url}`);
+
+      // Perform server-to-server HTTP request which is NEVER blocked by browser CORS
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: typeof payload === "string" ? payload : JSON.stringify(payload)
+      });
+
+      const responseText = await response.text();
+      let responseData;
+      try {
+        responseData = JSON.parse(responseText);
+      } catch (e) {
+        responseData = responseText;
+      }
+
+      console.log(`[Proxy Link] external target response received with status: ${response.status}`);
+      res.status(response.status).json({
+        success: response.ok,
+        status: response.status,
+        statusText: response.statusText,
+        data: responseData
+      });
+    } catch (err: any) {
+      console.error(`[Proxy Link] exception forwarding request to external webhook:`, err);
+      res.status(500).json({
+        success: false,
+        error: "Proxy connection failure",
+        message: err.message
+      });
+    }
+  });
+
   // Vite middleware for rendering and serving compilation assets in development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

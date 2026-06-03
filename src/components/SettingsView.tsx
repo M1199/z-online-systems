@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { translations } from '../translations';
 import { 
   User, RefreshCw, Volume2, Save, Upload, Image, 
-  Settings, Database, Palette, Terminal, Globe, Sliders
+  Settings, Database, Palette, Terminal, Globe, Sliders, AlertTriangle
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -10,6 +10,7 @@ interface SettingsViewProps {
   webhookUrl: string;
   setWebhookUrl: (url: string) => void;
   playNotificationSound: boolean;
+  setTempPlaySound?: any; // kept for backwards compatibility if needed
   setPlayNotificationSound: (play: boolean) => void;
   autoRefreshDuration: number;
   setAutoRefreshDuration: (val: number) => void;
@@ -31,6 +32,8 @@ interface SettingsViewProps {
   setSidebarColor: (color: 'navy' | 'noir' | 'indigo' | 'green' | 'charcoal') => void;
   appLogo: string;
   setAppLogo: (logo: string) => void;
+  dataSource: 'local' | 'sheets' | 'supabase';
+  setDataSource: (val: 'local' | 'sheets' | 'supabase') => void;
 }
 
 export default function SettingsView({
@@ -59,6 +62,8 @@ export default function SettingsView({
   setSidebarColor,
   appLogo,
   setAppLogo,
+  dataSource,
+  setDataSource,
 }: SettingsViewProps) {
   const t = translations[language];
   const isRTL = language === 'ar';
@@ -81,6 +86,7 @@ export default function SettingsView({
   const [tempMarketingWebhookUrl, setTempMarketingWebhookUrl] = useState(marketingWebhookUrl);
   const [tempSupabaseUrl, setTempSupabaseUrl] = useState(supabaseUrl);
   const [tempSupabaseKey, setTempSupabaseKey] = useState(supabaseKey);
+  const [tempDataSource, setTempDataSource] = useState(dataSource);
 
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -173,19 +179,23 @@ export default function SettingsView({
   const handleSaveServer = () => {
     setIsSaving(true);
     setErrorText("");
-
+    
     setTimeout(() => {
-      // Commit server states
+      // Commit states
       setWebhookUrl(tempWebhookUrl);
       setMarketingWebhookUrl(tempMarketingWebhookUrl);
       setSupabaseUrl(tempSupabaseUrl);
       setSupabaseKey(tempSupabaseKey);
+      setDataSource(tempDataSource);
 
       // Save to localStorage
       localStorage.setItem('webhookUrl', tempWebhookUrl);
       localStorage.setItem('marketingWebhookUrl', tempMarketingWebhookUrl);
       localStorage.setItem('supabaseUrl', tempSupabaseUrl);
       localStorage.setItem('supabaseKey', tempSupabaseKey);
+      localStorage.setItem('dbUrl', tempSupabaseUrl);
+      localStorage.setItem('dbKey', tempSupabaseKey);
+      localStorage.setItem('dataSource', tempDataSource);
 
       setIsSaving(false);
       setSaveSuccess(true);
@@ -204,154 +214,122 @@ export default function SettingsView({
           </h2>
           <p className="mt-1 font-sans text-xs text-gray-400 dark:text-gray-500">
             {isRTL 
-              ? "قم بضبط المعلمات العامة للتطبيق وإدارة اتصالات الويب هوك وقاعدة البيانات اللحظية." 
-              : "Manage dynamic administrator bio, customize interface visuals, database links and background options."}
+              ? "قم بضبط المعلمات العامة للتطبيق وتخصيص الملف الشخصي." 
+              : "Manage dynamic administrator bio, customize interface visuals, and background options."}
           </p>
-        </div>
-
-        {/* Beautiful Segmented Tab Selector */}
-        <div className="flex bg-gray-100 dark:bg-gray-900/60 p-1.5 rounded-2xl w-fit border border-gray-200/5 shadow-inner">
-          <button
-            onClick={() => { setActiveSubTab('general'); setErrorText(''); }}
-            className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all duration-200 cursor-pointer
-              ${activeSubTab === 'general'
-                ? 'bg-orange-500 text-white shadow-md'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-              }`}
-          >
-            <Settings className="h-3.5 w-3.5" />
-            <span>{isRTL ? "إعدادات عامة" : "General Settings"}</span>
-          </button>
-
-          <button
-            onClick={() => { setActiveSubTab('server'); setErrorText(''); }}
-            className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all duration-200 cursor-pointer
-              ${activeSubTab === 'server'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-              }`}
-          >
-            <Database className="h-3.5 w-3.5" />
-            <span>{isRTL ? "إعدادات السيرفر والبيانات" : "Server & Database"}</span>
-          </button>
         </div>
       </div>
 
       <div className="max-w-3xl space-y-6">
-
-        {activeSubTab === 'general' ? (
-          /* =========================================
-             1. GENERAL SETTINGS SUBSECTION
-             ========================================= */
-          <div className="space-y-6">
+        <div className="space-y-6">
             
             {/* CARD A: App & Store Properties */}
-            <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-500">
-                  <Globe className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
-                    {isRTL ? "خصائص هوية التطبيق والمتجر" : "Application Identity & Retail Branding"}
-                  </h3>
-                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
-                    {isRTL 
-                      ? "غير اسم وشعار المتجر الرسمي ليظهر للزبائن والموظفين على واجهات النظام وفي القائمة الجانبية." 
-                      : "Modify global store name and application logo branding across structural page templates."}
-                  </p>
-                </div>
+          <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+                <Globe className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
+                  {isRTL ? "خصائص هوية التطبيق والمتجر" : "Application Identity & Retail Branding"}
+                </h3>
+                <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                  {isRTL 
+                    ? "غير اسم وشعار المتجر الرسمي ليظهر للزبائن والموظفين على واجهات النظام وفي القائمة الجانبية." 
+                    : "Modify global store name and application logo branding across structural page templates."}
+                </p>
+              </div>
+            </div>
+
+            {/* Store Name custom input */}
+            <div className="space-y-1.5 pt-2">
+              <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                {isRTL ? "اسم المتجر / اسم التطبيق" : "Store Name / Application Text"}
+              </label>
+              <input
+                id="app-name-input"
+                type="text"
+                value={tempAppName}
+                onChange={(e) => setTempAppName(e.target.value)}
+                placeholder={isRTL ? "سوق برو" : "SouqPro"}
+                className="w-full h-11 rounded-xl border border-gray-200 bg-gray-50/50 px-4 text-xs font-semibold outline-none transition-all focus:border-emerald-500/80 dark:border-gray-800/60 dark:bg-gray-900/40 text-gray-900 dark:text-gray-200 focus:ring-1 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            {/* Store Logo control section */}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center pt-3 border-t border-gray-100 dark:border-gray-800/25">
+              <div className="relative shrink-0 mx-auto sm:mx-0">
+                {tempAppLogo ? (
+                  <img
+                    src={tempAppLogo}
+                    alt="Temp App Logo"
+                    className="h-14 w-14 rounded-xl object-contain border-2 border-emerald-500/40 bg-gray-50 dark:bg-gray-900/40 p-1 shadow-sm"
+                  />
+                ) : (
+                  <div className="h-14 w-14 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-750 flex items-center justify-center text-gray-400 text-xs font-bold bg-gray-50 dark:bg-gray-900/40">
+                    {isRTL ? "لا شعار" : "No Logo"}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  className="absolute -bottom-1 -right-1 p-1 rounded-full bg-emerald-650 hover:bg-emerald-700 text-white shadow transition-all scale-90 cursor-pointer"
+                  title={isRTL ? "رفع شعار" : "Upload Logo"}
+                >
+                  <Upload className="h-3 w-3" />
+                </button>
               </div>
 
-              {/* Store Name custom input */}
-              <div className="space-y-1.5 pt-2">
-                <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-                  {isRTL ? "اسم المتجر / اسم التطبيق" : "Store Name / Application Text"}
-                </label>
-                <input
-                  id="app-name-input"
-                  type="text"
-                  value={tempAppName}
-                  onChange={(e) => setTempAppName(e.target.value)}
-                  placeholder={isRTL ? "سوق برو" : "SouqPro"}
-                  className="w-full h-11 rounded-xl border border-gray-200 bg-gray-50/50 px-4 text-xs font-semibold outline-none transition-all focus:border-orange-500/80 dark:border-gray-800/60 dark:bg-gray-900/40 text-gray-900 dark:text-gray-200 focus:ring-1 focus:ring-orange-500/20"
-                />
-              </div>
-
-              {/* Store Logo control section */}
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center pt-3 border-t border-gray-100 dark:border-gray-800/20">
-                <div className="relative shrink-0 mx-auto sm:mx-0">
-                  {tempAppLogo ? (
-                    <img
-                      src={tempAppLogo}
-                      alt="Temp App Logo"
-                      className="h-14 w-14 rounded-xl object-contain border-2 border-orange-500/40 bg-gray-50 dark:bg-gray-900/40 p-1 shadow-sm"
-                    />
-                  ) : (
-                    <div className="h-14 w-14 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-750 flex items-center justify-center text-gray-400 text-xs font-bold bg-gray-50 dark:bg-gray-900/40">
-                      {isRTL ? "لا شعار" : "No Logo"}
-                    </div>
-                  )}
+              <div className="flex-1 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={logoInputRef}
+                    id="app-logo-file-input"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
                   <button
                     type="button"
                     onClick={() => logoInputRef.current?.click()}
-                    className="absolute -bottom-1 -right-1 p-1 rounded-full bg-orange-500 hover:bg-orange-600 text-white shadow transition-all scale-90 cursor-pointer"
-                    title={isRTL ? "رفع شعار" : "Upload Logo"}
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 px-3 text-[11px] font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"
                   >
-                    <Upload className="h-3 w-3" />
+                    <Image className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    <span>{isRTL ? "رفع شعار المتجر..." : "Upload store logo..."}</span>
                   </button>
-                </div>
-
-                <div className="flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      ref={logoInputRef}
-                      id="app-logo-file-input"
-                      type="file"
-                      accept="image/*"
-                      onChange={handleLogoFileChange}
-                      className="hidden"
-                    />
+                  {tempAppLogo && (
                     <button
                       type="button"
-                      onClick={() => logoInputRef.current?.click()}
-                      className="flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 px-3 text-[11px] font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"
+                      onClick={() => setTempAppLogo('')}
+                      className="text-[10px] text-rose-500 hover:underline font-bold"
                     >
-                      <Image className="h-3 w-3 text-orange-500" />
-                      <span>{isRTL ? "رفع شعار المتجر..." : "Upload store logo..."}</span>
+                      {isRTL ? "إعادة تعيين للافتراضي" : "Reset to Default"}
                     </button>
-                    {tempAppLogo && (
-                      <button
-                        type="button"
-                        onClick={() => setTempAppLogo('')}
-                        className="text-[10px] text-rose-500 hover:underline font-bold"
-                      >
-                        {isRTL ? "إعادة تعيين للافتراضي" : "Reset to Default"}
-                      </button>
-                    )}
-                  </div>
+                  )}
+                </div>
 
-                  <div className="space-y-1">
-                    <label className="font-sans text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
-                      {isRTL ? "أو ضع رابطاً مباشراً لشعار المتجر" : "Or enter direct store logo URL"}
-                    </label>
-                    <input
-                      id="app-logo-url-input"
-                      type="text"
-                      value={tempAppLogo}
-                      onChange={(e) => setTempAppLogo(e.target.value)}
-                      placeholder="https://example.com/logo.png"
-                      className="w-full h-8 rounded-xl border border-gray-200/80 dark:border-gray-850 bg-gray-50/50 dark:bg-gray-900/40 px-3 text-xs text-gray-900 dark:text-white outline-none transition-all focus:border-orange-500/85 focus:ring-1 focus:ring-orange-500/20"
-                    />
-                  </div>
+                <div className="space-y-1">
+                  <label className="font-sans text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
+                    {isRTL ? "أو ضع رابطاً مباشراً لشعار المتجر" : "Or enter direct store logo URL"}
+                  </label>
+                  <input
+                    id="app-logo-url-input"
+                    type="text"
+                    value={tempAppLogo}
+                    onChange={(e) => setTempAppLogo(e.target.value)}
+                    placeholder="https://example.com/logo.png"
+                    className="w-full h-8 rounded-xl border border-gray-200/80 dark:border-gray-850 bg-gray-50/50 dark:bg-gray-900/40 px-3 text-xs text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/85 focus:ring-1 focus:ring-emerald-500/20"
+                  />
                 </div>
               </div>
             </div>
+          </div>
 
             {/* CARD B: Profile picture & Bio details */}
             <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-6">
               <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-500">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                   <User className="h-5 w-5" />
                 </div>
                 <div>
@@ -373,7 +351,7 @@ export default function SettingsView({
                   <img
                     src={tempAvatar}
                     alt="Temp Admin Avatar"
-                    className="h-20 w-20 rounded-full object-cover border-4 border-orange-500 bg-gray-100 shadow-md"
+                    className="h-20 w-20 rounded-full object-cover border-4 border-emerald-500 bg-gray-100 shadow-md"
                     onError={() => {
                       setTempAvatar("https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop");
                     }}
@@ -381,7 +359,7 @@ export default function SettingsView({
                   <button
                     id="trigger-file-upload"
                     onClick={() => fileInputRef.current?.click()}
-                    className="absolute bottom-0 right-0 p-1.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white shadow transition-all scale-95 cursor-pointer"
+                    className="absolute bottom-0 right-0 p-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow transition-all scale-95 cursor-pointer"
                     title={isRTL ? "رفع صورة" : "Upload File"}
                   >
                     <Upload className="h-3.5 w-3.5" />
@@ -405,7 +383,7 @@ export default function SettingsView({
                       onClick={() => fileInputRef.current?.click()}
                       className="flex h-9 items-center gap-1.5 rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 px-3.5 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer"
                     >
-                      <Image className="h-3.5 w-3.5 text-orange-500" />
+                      <Image className="h-3.5 w-3.5 text-emerald-550" />
                       <span>{isRTL ? "اختيار صورة من جهازك..." : "Upload administrative image file..."}</span>
                     </button>
                     {tempAvatar.startsWith("data:") && (
@@ -431,7 +409,7 @@ export default function SettingsView({
                       value={tempAvatar}
                       onChange={(e) => setTempAvatar(e.target.value)}
                       placeholder="https://example.com/photo.jpg"
-                      className="w-full h-9 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-3 text-xs text-gray-900 dark:text-white outline-none transition-all focus:border-orange-500/85 focus:ring-1 focus:ring-orange-500/20"
+                      className="w-full h-9 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-3 text-xs text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/85 focus:ring-1 focus:ring-emerald-500/20"
                     />
                   </div>
                 </div>
@@ -448,7 +426,7 @@ export default function SettingsView({
                     type="text"
                     value={tempName}
                     onChange={(e) => setTempName(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold text-gray-900 dark:text-white outline-none transition-all focus:border-orange-500/80 focus:ring-1 focus:ring-orange-500/20"
+                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/80 focus:ring-1 focus:ring-emerald-500/20"
                   />
                 </div>
 
@@ -461,7 +439,7 @@ export default function SettingsView({
                     type="text"
                     value={tempRole}
                     onChange={(e) => setTempRole(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold text-gray-900 dark:text-white outline-none transition-all focus:border-orange-500/80 focus:ring-1 focus:ring-orange-500/20"
+                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/80 focus:ring-1 focus:ring-emerald-500/20"
                   />
                 </div>
               </div>
@@ -470,7 +448,7 @@ export default function SettingsView({
             {/* CARD C: Palette Customizer (Sidebar Background color chooser) */}
             <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
               <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-500">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                   <Palette className="h-5 w-5" />
                 </div>
                 <div>
@@ -491,7 +469,7 @@ export default function SettingsView({
                   onClick={() => setTempSidebarColor('navy')}
                   className={`flex flex-col items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer
                     ${tempSidebarColor === 'navy' 
-                      ? 'border-orange-500 bg-orange-50/5 dark:bg-orange-500/5 shadow-md ring-2 ring-orange-400/20' 
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
                       : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-300'}`}
                 >
                   <div className="h-8 w-8 rounded-full bg-[#242f56] shadow-inner mb-2 border border-white/10" />
@@ -503,7 +481,7 @@ export default function SettingsView({
                   onClick={() => setTempSidebarColor('noir')}
                   className={`flex flex-col items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer
                     ${tempSidebarColor === 'noir' 
-                      ? 'border-orange-500 bg-orange-50/5 dark:bg-orange-500/5 shadow-md ring-2 ring-orange-400/20' 
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
                       : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-300'}`}
                 >
                   <div className="h-8 w-8 rounded-full bg-[#0a0d14] shadow-inner mb-2 border border-white/10" />
@@ -515,8 +493,8 @@ export default function SettingsView({
                   onClick={() => setTempSidebarColor('indigo')}
                   className={`flex flex-col items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer
                     ${tempSidebarColor === 'indigo' 
-                      ? 'border-orange-500 bg-orange-50/5 dark:bg-orange-500/5 shadow-md ring-2 ring-orange-400/20' 
-                      : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-300'}`}
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
+                      : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-350'}`}
                 >
                   <div className="h-8 w-8 rounded-full bg-[#1b254a] shadow-inner mb-2 border border-white/10" />
                   <span className="font-sans text-[11px] font-bold text-gray-700 dark:text-gray-300">{isRTL ? "أزرق ملكي" : "Electric Navy"}</span>
@@ -527,7 +505,7 @@ export default function SettingsView({
                   onClick={() => setTempSidebarColor('green')}
                   className={`flex flex-col items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer
                     ${tempSidebarColor === 'green' 
-                      ? 'border-orange-500 bg-orange-50/5 dark:bg-orange-500/5 shadow-md ring-2 ring-orange-400/20' 
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
                       : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-300'}`}
                 >
                   <div className="h-8 w-8 rounded-full bg-[#11241a] shadow-inner mb-2 border border-white/10" />
@@ -539,7 +517,7 @@ export default function SettingsView({
                   onClick={() => setTempSidebarColor('charcoal')}
                   className={`flex flex-col items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer
                     ${tempSidebarColor === 'charcoal' 
-                      ? 'border-orange-500 bg-orange-50/5 dark:bg-orange-500/5 shadow-md ring-2 ring-orange-400/20' 
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
                       : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-300'}`}
                 >
                   <div className="h-8 w-8 rounded-full bg-[#1e1a18] shadow-inner mb-2 border border-white/10" />
@@ -551,7 +529,7 @@ export default function SettingsView({
             {/* CARD D: Interactive sound & speed properties */}
             <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
               <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-500">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                   <Sliders className="h-5 w-5" />
                 </div>
                 <div>
@@ -573,8 +551,8 @@ export default function SettingsView({
                   id="toggle-chime-sound"
                   type="button"
                   onClick={() => setTempPlaySound(!tempPlaySound)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ring-offset-2 focus:ring-2 focus:ring-orange-500
-                    ${tempPlaySound ? 'bg-orange-500' : 'bg-gray-200 dark:bg-gray-700'}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ring-offset-2 focus:ring-2 focus:ring-emerald-500
+                    ${tempPlaySound ? 'bg-emerald-600' : 'bg-gray-200 dark:bg-gray-700'}
                   `}
                 >
                   <span
@@ -630,150 +608,14 @@ export default function SettingsView({
                 id="save-settings-btn"
                 onClick={handleSaveGeneral}
                 disabled={isSaving}
-                className="flex h-11 items-center gap-2 rounded-xl bg-orange-500 px-6 text-xs font-bold text-white shadow-lg shadow-orange-500/15 hover:bg-orange-600 disabled:opacity-50 transition-all cursor-pointer"
+                className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/15 px-6 text-xs font-bold disabled:opacity-50 transition-all cursor-pointer"
               >
                 {isSaving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 <span>{t.saveBtn}</span>
               </button>
             </div>
-
           </div>
-        ) : (
-          /* =========================================
-             2. SERVER & DATABASE SETTINGS SUBSECTION
-             ========================================= */
-          <div className="space-y-6">
-
-            {/* CARD E: System Webhooks Configuration */}
-            <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500">
-                  <Terminal className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
-                    {t.webhookConfig}
-                  </h3>
-                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
-                    {t.webhookDesc}
-                  </p>
-                </div>
-              </div>
-
-              {/* Webhook 1: Order Status Webhook */}
-              <div className="space-y-1.5 pt-2">
-                <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
-                  {isRTL ? 'رابط الـ Webhook الخاص بأحداث حالات الطلبات' : 'Order Status Webhook URL'}
-                </label>
-                <input
-                  id="order-webhook-url-input"
-                  type="text"
-                  value={tempWebhookUrl}
-                  onChange={(e) => setTempWebhookUrl(e.target.value)}
-                  placeholder="https://example.com/status-webhook"
-                  className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-mono text-gray-900 dark:text-white outline-none transition-all focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
-                />
-              </div>
-
-              {/* Webhook 2: Marketing Campaign Webhook */}
-              <div className="space-y-1.5 pt-3 border-t border-gray-100 dark:border-gray-800/30">
-                <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
-                  {isRTL ? 'رابط الـ Webhook لإرسال حملات المراسلة التسويقية (نظام المراسلات المباشرة)' : 'Marketing Campaign Campaign Webhook URL'}
-                </label>
-                <p className="font-sans text-[10px] text-gray-400 dark:text-gray-500 leading-none">
-                  {isRTL 
-                    ? "عند الضغط على إطلاق حملة في قسم التسويق، ترسل تفاصيل العملاء لهذا الرابط لتوليد المراسلات الجماعية." 
-                    : "When launching customized ad lists in the marketing section, database rows are instantly posted here."}
-                </p>
-                <input
-                  id="marketing-campaign-webhook-url"
-                  type="text"
-                  value={tempMarketingWebhookUrl}
-                  onChange={(e) => setTempMarketingWebhookUrl(e.target.value)}
-                  placeholder="https://example.com/campaign-channel"
-                  className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-mono text-gray-900 dark:text-white outline-none transition-all focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
-                />
-              </div>
-            </div>
-
-            {/* CARD F: Database Credentials Overrides (Supabase settings) */}
-            <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500">
-                  <Database className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
-                    {isRTL ? "منظومة ربط وتكامل قاعدة البيانات اللحظية (Supabase)" : "Live Database Link & Sync (Supabase Credentials)"}
-                  </h3>
-                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
-                    {isRTL 
-                      ? "اضبط بيانات وتفاصيل سيرفر قاعدة بيانات Supabase الخارجية للبدء بمزامنة الطلبات الحية في الحساب." 
-                      : "Control custom database integration. Changing these details links your live tables transparently."}
-                  </p>
-                </div>
-              </div>
-
-              {/* Supabase URL */}
-              <div className="space-y-1.5 pt-2">
-                <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
-                  {isRTL ? 'رابط خادم قاعدة البيانات (Supabase URL)' : 'Supabase Server / Project URL'}
-                </label>
-                <input
-                  id="supabase-url-input"
-                  type="text"
-                  value={tempSupabaseUrl}
-                  onChange={(e) => setTempSupabaseUrl(e.target.value)}
-                  placeholder="https://project-id.supabase.co"
-                  className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-mono text-gray-900 dark:text-white outline-none transition-all focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
-                />
-              </div>
-
-              {/* Supabase Key */}
-              <div className="space-y-1.5 pt-2">
-                <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
-                  {isRTL ? 'مفتاح الحماية للاستدعاء المستمر (Supabase Anon IP/JSON API Key)' : 'Supabase Anonymous / Public API Key'}
-                </label>
-                <textarea
-                  id="supabase-key-input"
-                  rows={2}
-                  value={tempSupabaseKey}
-                  onChange={(e) => setTempSupabaseKey(e.target.value)}
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI..."
-                  className="w-full rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 p-3 text-xs font-mono text-gray-900 dark:text-white outline-none transition-all focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
-                />
-              </div>
-            </div>
-
-            {/* Error alerts */}
-            {errorText && (
-              <p className="font-sans text-xs font-semibold text-rose-500 animate-pulse">
-                {errorText}
-              </p>
-            )}
-
-            {/* Save Button for Server & Connection Settings */}
-            <div className="flex items-center gap-3 justify-end">
-              {saveSuccess && (
-                <span className="font-sans text-xs font-semibold text-emerald-600 dark:text-emerald-400 animate-pulse">
-                  {isRTL ? '🎉 تم حفظ قنوات السيرفر وتوصيل السوبابيس بنجاح!' : 'Server and Database channels stored successfully!'}
-                </span>
-              )}
-              <button
-                id="save-server-settings-btn"
-                onClick={handleSaveServer}
-                disabled={isSaving}
-                className="flex h-11 items-center gap-2 rounded-xl bg-indigo-600 px-6 text-xs font-bold text-white shadow-lg shadow-indigo-600/15 hover:bg-indigo-700 disabled:opacity-50 transition-all cursor-pointer"
-              >
-                {isSaving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                <span>{isRTL ? "مزامنة وحفظ السيرفر" : "Sync & Test Channels"}</span>
-              </button>
-            </div>
-
-          </div>
-        )}
-
+        </div>
       </div>
-    </div>
   );
 }
