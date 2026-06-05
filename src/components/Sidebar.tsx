@@ -67,7 +67,7 @@ export default function Sidebar({
       {/* Sidebar container */}
       <aside
         id="sidebar-container"
-        className={`fixed inset-y-0 z-50 flex w-72 flex-col bg-white border-r border-gray-200 text-gray-800 shadow-xl transition-transform duration-300
+        className={`fixed inset-y-0 z-50 flex w-72 flex-col ${sidebarBg} border-[#ffffff12] text-zinc-100 shadow-2xl transition-all duration-300
           ${isCollapsed ? 'lg:hidden' : 'lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0'}
           ${isRTL 
             ? `right-0 border-l ${isOpen ? 'translate-x-0' : 'translate-x-full'}` 
@@ -76,9 +76,9 @@ export default function Sidebar({
         `}
       >
         {/* Brand Header */}
-        <div className="flex h-20 items-center justify-between px-6 border-b border-gray-100">
+        <div className="flex h-20 items-center justify-between px-6 border-b border-white/5">
           <div className="flex items-center gap-3">
-            <div className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 overflow-hidden shrink-0">
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white overflow-hidden shrink-0">
               {appLogo ? (
                 <img 
                   src={appLogo} 
@@ -104,7 +104,7 @@ export default function Sidebar({
               )}
             </div>
             <div>
-              <h1 className="font-sans text-base font-black tracking-tight text-gray-950 select-none line-clamp-1">
+              <h1 className="font-sans text-base font-black tracking-tight text-white select-none line-clamp-1">
                 {appName}
               </h1>
             </div>
@@ -112,7 +112,7 @@ export default function Sidebar({
           <button
             id="close-sidebar-mobile"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100"
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/15 hover:text-white"
             title={isRTL ? "إخفاء القائمة" : "Collapse menu"}
           >
             <span className="sr-only">Close sidebar</span>
@@ -121,29 +121,29 @@ export default function Sidebar({
             </svg>
           </button>
         </div>
-
+ 
         {/* Dynamic Admin Profile section - Clean elegant light border-b */}
-        <div className="flex flex-col items-center justify-center py-6 px-4 bg-gray-50/70 border-b border-gray-100">
+        <div className="flex flex-col items-center justify-center py-6 px-4 bg-black/20 border-b border-white/5">
           <div className="relative">
             <img
                src={adminAvatar}
                alt="Admin Profile"
-               className="h-16 w-16 rounded-full object-cover border-2 border-indigo-100 shadow-sm"
+               className="h-16 w-16 rounded-full object-cover border-2 border-white/20 shadow-md"
                referrerPolicy="no-referrer"
             />
-            <div className="absolute bottom-0 right-0 h-4 w-4 rounded-full bg-emerald-400 border-2 border-white" />
+            <div className="absolute bottom-0 right-0 h-4 w-4 rounded-full bg-emerald-400 border-2 border-white/20" />
           </div>
           
-          <h2 className="mt-3 font-sans text-sm font-bold text-gray-950 tracking-wide">
+          <h2 className="mt-3 font-sans text-sm font-bold text-white tracking-wide">
             {adminName}
           </h2>
-          <p className="font-sans text-[11px] text-gray-500 leading-none mt-1">
+          <p className="font-sans text-[11px] text-zinc-400 leading-none mt-1">
             {adminRole}
           </p>
         </div>
-
+ 
         {/* Menu Items */}
-        <nav className="flex-1 space-y-1.5 px-4 py-6 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-200">
+        <nav className="flex-1 space-y-1.5 px-4 py-6 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -157,15 +157,15 @@ export default function Sidebar({
                 }}
                 className={`flex w-full items-center gap-3.5 rounded-xl px-4 py-3.5 font-sans text-sm font-bold transition-all duration-120 group relative
                   ${isActive
-                    ? 'bg-indigo-50 text-indigo-600'
-                    : 'text-gray-650 hover:bg-gray-50 hover:text-gray-900'
+                    ? 'bg-white/15 text-white shadow-sm'
+                    : 'text-zinc-300 hover:bg-white/10 hover:text-white'
                   }
                 `}
               >
-                <Icon className={`h-5 w-5 transition-transform duration-120 group-hover:scale-105 ${isActive ? 'text-indigo-600' : 'text-gray-500 group-hover:text-gray-900'}`} />
+                <Icon className={`h-5 w-5 transition-transform duration-120 group-hover:scale-105 ${isActive ? 'text-white' : 'text-zinc-400 group-hover:text-white'}`} />
                 <span className="flex-1 text-start">{item.text}</span>
                 {isActive && (
-                  <span className={`absolute inset-y-0 w-1 bg-indigo-600 ${isRTL ? 'right-0' : 'left-0'}`} />
+                  <span className={`absolute inset-y-0 w-1 bg-amber-400 ${isRTL ? 'right-0' : 'left-0'}`} />
                 )}
               </button>
             );

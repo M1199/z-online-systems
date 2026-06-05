@@ -448,22 +448,42 @@ async function startServer() {
   // 8. Proxy outbound requests to bypass browser CORS constraints and serverless timeouts
   app.post("/api/proxy", async (req, res) => {
     try {
-      const { url, payload } = req.body;
+      const { url, payload, method } = req.body;
       if (!url) {
         return res.status(400).json({ success: false, error: "Missing destination 'url' parameter" });
       }
 
-      console.log(`[Proxy Link] forwarding request to external target: ${url}`);
+      const activeMethod = (method || "POST").toUpperCase();
+      console.log("================== WEBHOOK PROXY SENDING START ==================");
+      console.log(`[Proxy Target URL]: ${url}`);
+      console.log(`[Proxy Method]: ${activeMethod}`);
+      console.log(`[Proxy Sent Payload]:`, JSON.stringify(payload, null, 2));
+      console.log("=================================================================");
 
-      // Perform server-to-server HTTP request which is NEVER blocked by browser CORS
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: typeof payload === "string" ? payload : JSON.stringify(payload)
-      });
+      let finalUrl = url;
+      const requestOptions: any = {
+        method: activeMethod,
+        headers: {}
+      };
 
+      if (activeMethod === "GET") {
+        if (payload && typeof payload === "object") {
+          const parsedUrl = new URL(url);
+          Object.keys(payload).forEach(key => {
+            const val = payload[key];
+            parsedUrl.searchParams.append(
+              key, 
+              typeof val === "object" ? JSON.stringify(val) : String(val)
+            );
+          });
+          finalUrl = parsedUrl.toString();
+        }
+      } else {
+        requestOptions.headers["Content-Type"] = "application/json";
+        requestOptions.body = typeof payload === "string" ? payload : JSON.stringify(payload);
+      }
+
+      const response = await fetch(finalUrl, requestOptions);
       const responseText = await response.text();
       let responseData;
       try {
@@ -472,7 +492,11 @@ async function startServer() {
         responseData = responseText;
       }
 
-      console.log(`[Proxy Link] external target response received with status: ${response.status}`);
+      console.log("================== WEBHOOK PROXY RESPONSE RECEIVED ==============");
+      console.log(`[Proxy Response Code]: ${response.status} ${response.statusText}`);
+      console.log(`[Proxy Response Body]:`, typeof responseData === 'object' ? JSON.stringify(responseData, null, 2) : responseData);
+      console.log("=================================================================");
+
       res.status(response.status).json({
         success: response.ok,
         status: response.status,
@@ -480,7 +504,10 @@ async function startServer() {
         data: responseData
       });
     } catch (err: any) {
-      console.error(`[Proxy Link] exception forwarding request to external webhook:`, err);
+      console.error("================== WEBHOOK PROXY EXECUTION ERROR ================");
+      console.error(`[Proxy Exception Outbound URL]: ${req.body?.url}`);
+      console.error(`[Proxy Exception Message]:`, err);
+      console.error("=================================================================");
       res.status(500).json({
         success: false,
         error: "Proxy connection failure",

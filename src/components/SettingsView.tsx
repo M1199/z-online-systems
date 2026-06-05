@@ -224,7 +224,7 @@ export default function SettingsView({
         <div className="space-y-6">
             
             {/* CARD A: App & Store Properties */}
-          <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
+          <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
             <div className="flex items-start gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                 <Globe className="h-5 w-5" />
@@ -327,7 +327,7 @@ export default function SettingsView({
           </div>
 
             {/* CARD B: Profile picture & Bio details */}
-            <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-6">
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-6">
               <div className="flex items-start gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                   <User className="h-5 w-5" />
@@ -446,7 +446,7 @@ export default function SettingsView({
             </div>
 
             {/* CARD C: Palette Customizer (Sidebar Background color chooser) */}
-            <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
               <div className="flex items-start gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                   <Palette className="h-5 w-5" />
@@ -527,7 +527,7 @@ export default function SettingsView({
             </div>
 
             {/* CARD D: Interactive sound & speed properties */}
-            <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm space-y-5">
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
               <div className="flex items-start gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
                   <Sliders className="h-5 w-5" />

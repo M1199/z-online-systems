@@ -104,7 +104,13 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [webhookUrl, setWebhookUrl] = useState(() => {
-    return localStorage.getItem('webhookUrl') || 'https://zonline49.app.n8n.cloud/webhook-test/datamassag';
+    const saved = localStorage.getItem('webhookUrl');
+    if (!saved || saved.includes('datamassag')) {
+      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+      localStorage.setItem('webhookUrl', defaultWebhook);
+      return defaultWebhook;
+    }
+    return saved;
   });
   const [playNotificationSound, setPlayNotificationSound] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -124,33 +130,54 @@ export default function App() {
     return localStorage.getItem('sidebarCollapsed') === 'true';
   });
   const [marketingWebhookUrl, setMarketingWebhookUrl] = useState(() => {
-    return localStorage.getItem('marketingWebhookUrl') || 'https://zonline49.app.n8n.cloud/webhook-test/datamassag';
+    const saved = localStorage.getItem('marketingWebhookUrl');
+    if (!saved || saved.includes('datamassag')) {
+      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+      localStorage.setItem('marketingWebhookUrl', defaultWebhook);
+      return defaultWebhook;
+    }
+    return saved;
   });
   const [supabaseUrl, setSupabaseUrl] = useState(() => {
-    return localStorage.getItem('supabaseUrl') || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
+    const defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
+    return localStorage.getItem('supabaseUrl') || defaultUrl;
   });
   const [supabaseKey, setSupabaseKey] = useState(() => {
-    return localStorage.getItem('supabaseKey') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
+    const defaultKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
+    return localStorage.getItem('supabaseKey') || defaultKey;
   });
 
-  // Automatically migrate connection settings to the user's explicit Supabase values
+  // Automatically migrate connection settings to the user's explicit Supabase values and clean up any stale datamassag webhooks
   useEffect(() => {
     const currentStoredUrl = localStorage.getItem('supabaseUrl');
     const isOldOrEmpty = !currentStoredUrl || currentStoredUrl.includes('nyijjorepefyrqpxyvfv') || currentStoredUrl === '';
-    if (isOldOrEmpty) {
-      localStorage.setItem('dataSource', 'supabase');
-      localStorage.setItem('supabaseUrl', 'https://pnvyqyocpabnjaicwxsm.supabase.co');
-      localStorage.setItem('supabaseKey', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A');
-      localStorage.setItem('dbUrl', 'https://pnvyqyocpabnjaicwxsm.supabase.co');
-      localStorage.setItem('dbKey', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A');
-      localStorage.setItem('marketingWebhookUrl', 'https://zonline49.app.n8n.cloud/webhook-test/datamassag');
-      localStorage.setItem('webhookUrl', 'https://zonline49.app.n8n.cloud/webhook-test/datamassag');
-      
-      setDataSource('supabase');
-      setSupabaseUrl('https://pnvyqyocpabnjaicwxsm.supabase.co');
-      setSupabaseKey('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A');
-      setMarketingWebhookUrl('https://zonline49.app.n8n.cloud/webhook-test/datamassag');
-      setWebhookUrl('https://zonline49.app.n8n.cloud/webhook-test/datamassag');
+    
+    const storedWebhook = localStorage.getItem('webhookUrl');
+    const storedMarketingWebhook = localStorage.getItem('marketingWebhookUrl');
+    const hasBadWebhook = (storedWebhook && storedWebhook.includes('datamassag')) || 
+                          (storedMarketingWebhook && storedMarketingWebhook.includes('datamassag'));
+
+    if (isOldOrEmpty || hasBadWebhook) {
+      if (isOldOrEmpty) {
+        const defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
+        const defaultKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
+        
+        localStorage.setItem('dataSource', 'supabase');
+        localStorage.setItem('supabaseUrl', defaultUrl);
+        localStorage.setItem('supabaseKey', defaultKey);
+        localStorage.setItem('dbUrl', defaultUrl);
+        localStorage.setItem('dbKey', defaultKey);
+        
+        setDataSource('supabase');
+        setSupabaseUrl(defaultUrl);
+        setSupabaseKey(defaultKey);
+      }
+
+      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+      localStorage.setItem('marketingWebhookUrl', defaultWebhook);
+      localStorage.setItem('webhookUrl', defaultWebhook);
+      setMarketingWebhookUrl(defaultWebhook);
+      setWebhookUrl(defaultWebhook);
     }
   }, []);
 

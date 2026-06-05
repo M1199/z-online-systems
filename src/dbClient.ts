@@ -4,8 +4,8 @@ import { createClient } from '@supabase/supabase-js';
 // ضع بيانات ربط قاعدة البيانات الخاصة بك هنا
 // DATABASE CONNECTION CONFIGURATION INDEX
 // ==========================================
-const DIRECT_DATABASE_URL = 'https://pnvyqyocpabnjaicwxsm.supabase.co';
-const DIRECT_DATABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
+const DIRECT_DATABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
+const DIRECT_DATABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
 
 const getClient = () => {
   const url = localStorage.getItem('supabaseUrl') || localStorage.getItem('dbUrl') || DIRECT_DATABASE_URL;

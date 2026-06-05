@@ -3,7 +3,7 @@ import { Order, OrderStatus } from '../types';
 import { 
   Users, Search, Filter, Download, FileText, Phone, MapPin, 
   Sparkles, Coins, ShoppingBag, SlidersHorizontal, UserCheck, 
-  Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle
+  Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle, Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -48,9 +48,18 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
   // Multi-select for sending dynamic SMS / WhatsApp campaign
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
   const [campaignMessage, setCampaignMessage] = useState('');
+  const [campaignMethod, setCampaignMethod] = useState<'POST' | 'GET'>('POST');
   const [isSendingCampaign, setIsSendingCampaign] = useState(false);
   const [campaignSuccess, setCampaignSuccess] = useState(false);
   const [campaignError, setCampaignError] = useState<string | null>(null);
+
+  // Webhook Tester Module State
+  const [isTestingWebhook, setIsTestingWebhook] = useState(false);
+  const [webhookTestResult, setWebhookTestResult] = useState<{
+    success: boolean;
+    status: number;
+    message: string;
+  } | null>(null);
 
   // Dynamic derivation of Customer Profiles from orders history
   const customerProfiles = useMemo(() => {
@@ -320,22 +329,131 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       }))
     };
 
-    const targetWebhook = marketingWebhookUrl || 'https://zonline49.app.n8n.cloud/webhook-test/datamassag';
+    const targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+    const startTime = Date.now();
+
+    console.log("================== LAUNCHING CAMPAIGN TO WEBHOOK ==================");
+    console.log(`[Target Webhook URL]: ${targetWebhook}`);
+    console.log(`[HTTP Method]: ${campaignMethod}`);
+    console.log(`[Payload to be sent]:`, JSON.stringify(payload, null, 2));
+    console.log("===================================================================");
 
     try {
-      const response = await fetch('/api/proxy', {
+      let response = await fetch('/api/proxy', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           url: targetWebhook,
-          payload: payload
+          payload: payload,
+          method: campaignMethod
         }),
       });
 
+      let usedFallback = false;
+      let finalActiveMethod = campaignMethod;
+
+      // Smart recovery: Automatically retry as GET request if POST returned 404 and campaignMethod is POST
+      if (!response.ok && response.status === 404 && campaignMethod === 'POST') {
+        console.warn('[System Fallback Debug] Webhook returned 404. Attempting GET request fallback...');
+        console.log(`[Fallback Target Webhook URL]: ${targetWebhook}`);
+        console.log(`[Fallback HTTP Method]: GET`);
+        try {
+          const fallbackRes = await fetch('/api/proxy', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              url: targetWebhook,
+              payload: payload,
+              method: 'GET'
+            }),
+          });
+          if (fallbackRes.ok) {
+            response = fallbackRes;
+            usedFallback = true;
+            finalActiveMethod = 'GET';
+            console.log('[System Fallback] GET fallback succeeded!');
+          }
+        } catch (fallbackErr) {
+          console.error('[System Fallback] GET fallback attempt failed:', fallbackErr);
+        }
+      }
+
+      // Read response payload for debugging and logging
+      let responsePayloadText = '';
+      let parsedResponseData: any = {};
+      try {
+        const clonedResponseForParsing = response.clone();
+        responsePayloadText = await clonedResponseForParsing.text();
+        parsedResponseData = JSON.parse(responsePayloadText);
+      } catch (e) {
+        parsedResponseData = { text: responsePayloadText || response.statusText };
+      }
+
+      console.log("================== CAMPAIGN WEBHOOK RESPONSE RECEIVED =============");
+      console.log(`[HTTP Response Status]: ${response.status} ${response.statusText}`);
+      console.log(`[Raw Response Body]:`, responsePayloadText);
+      console.log(`[Parsed Response Body]:`, JSON.stringify(parsedResponseData, null, 2));
+      console.log("===================================================================");
+
+      const latencyMs = Date.now() - startTime;
+
+      // Log the campaign broadcast event into the app's System logs database
+      const liveSystemLog = {
+        id: `campaign-log-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        timestamp: new Date().toLocaleTimeString(),
+        orderId: 'MARKETING_CAMPAIGN',
+        product: `${selectedCustomers.length} ${isRTL ? 'عملاء' : 'recipients'}${usedFallback ? ' (GET Fallback)' : ''}`,
+        status: response.ok ? `CAMPAIGN_SENT_${finalActiveMethod}` : `CAMPAIGN_FAILED_${finalActiveMethod}`,
+        payload: JSON.stringify({
+          method: finalActiveMethod,
+          targetUrl: targetWebhook,
+          usedFallback,
+          recipientsCount: selectedCustomers.length,
+          httpStatus: response.status,
+          success: response.ok,
+          sentData: payload,
+          responseReceived: parsedResponseData
+        }, null, 2),
+        url: targetWebhook,
+        httpStatus: response.status,
+        latencyMs: latencyMs
+      };
+
+      try {
+        await fetch('/api/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(liveSystemLog)
+        });
+      } catch (logErr) {
+        console.warn('Unable to sync system log trace:', logErr);
+      }
+
       if (!response.ok) {
-        throw new Error(`HTTP Error: ${response.status} ${response.statusText}`);
+        let n8nErrorMsg = '';
+        if (parsedResponseData && parsedResponseData.data) {
+          const inner = parsedResponseData.data;
+          if (inner.message) {
+            n8nErrorMsg = inner.message;
+          } else if (typeof inner === 'string') {
+            n8nErrorMsg = inner;
+          }
+        } else if (parsedResponseData && parsedResponseData.message) {
+          n8nErrorMsg = parsedResponseData.message;
+        }
+
+        if (response.status === 404) {
+          throw new Error(
+            isRTL 
+              ? `خطأ 404 (لم يتم العثور على المسار في n8n): ${n8nErrorMsg || 'الويب هوك datam غير مسجل'}. يرجى الضغط أولاً على "Execute workflow" أو "Listen for test event" في n8n، أو تفعيل مسار العمل (Activate) واستخدام الرابط بدون "-test" في الإعدادات.`
+              : `Error 404 (Webhook Not Registered in n8n): ${n8nErrorMsg || 'The webhook path \"datam\" is not registered'}. Please click "Execute workflow" or "Listen for test event" in n8n, or activate the workflow (Activate) and use the production URL without "-test" in Settings.`
+          );
+        }
+        throw new Error(`HTTP Error: ${response.status} ${response.statusText}${n8nErrorMsg ? ` (${n8nErrorMsg})` : ''}`);
       }
 
       setIsSendingCampaign(false);
@@ -346,12 +464,116 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         setSelectedCustomerIds([]);
       }, 7000);
     } catch (err: any) {
-      console.error('Error launching campaign to n8n:', err);
+      console.error("================== CAMPAIGN LAUNCH FATAL EXCEPTION ================");
+      console.error(`[Fatal Connection Exception]:`, err);
+      console.error(`[Faulty Destination URL]: ${targetWebhook}`);
+      console.error("===================================================================");
       setIsSendingCampaign(false);
       setCampaignError(err?.message || (isRTL ? 'فشل الاتصال بالويب هوك' : 'Failed to connect to webhook'));
       setTimeout(() => {
         setCampaignError(null);
-      }, 7000);
+      }, 9500);
+    }
+  };
+
+  // Send a small mock event payload to the target Webhook to verify end-to-end connectivity
+  const handleTestWebhook = async () => {
+    setIsTestingWebhook(true);
+    setWebhookTestResult(null);
+
+    const targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+    const testPayload = {
+      test: true,
+      event: 'Webhook Connection Verification Test',
+      sourceApp: 'Admin CRM & Marketing Suite',
+      timestamp: new Date().toISOString(),
+      recipientsSample: ['Test Recipient']
+    };
+
+    console.log("================== TESTING WEBHOOK CONNECTION (PING) ==============");
+    console.log(`[Target Webhook URL]: ${targetWebhook}`);
+    console.log(`[HTTP Method]: ${campaignMethod}`);
+    console.log(`[Test Payload]:`, JSON.stringify(testPayload, null, 2));
+    console.log("===================================================================");
+
+    try {
+      const response = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          url: targetWebhook,
+          payload: testPayload,
+          method: campaignMethod
+        }),
+      });
+
+      const responseText = await response.text();
+      let responseBody: any = {};
+      try {
+        responseBody = JSON.parse(responseText);
+      } catch (e) {
+        responseBody = { text: responseText };
+      }
+
+      console.log("================== TEST WEBHOOK RESPONSE RECEIVED =================");
+      console.log(`[Test Response Status]: ${response.status} ${response.statusText}`);
+      console.log(`[Test Response Body]:`, JSON.stringify(responseBody, null, 2));
+      console.log("===================================================================");
+
+      if (response.ok) {
+        setWebhookTestResult({
+          success: true,
+          status: response.status,
+          message: isRTL 
+            ? 'اتصال ناجح! استجاب الويب هوك بنجاح بنتيجة (200 OK). الويب هوك جاهز ومسار العمل n8n استقبل البيانات.' 
+            : 'Connection Successful! The Webhook responded with (200 OK). It is active and ready to process campaigns.'
+        });
+      } else {
+        let errMsg = '';
+        if (responseBody && responseBody.message) {
+          errMsg = responseBody.message;
+        } else if (responseBody && responseBody.data && responseBody.data.message) {
+          errMsg = responseBody.data.message;
+        } else if (responseBody && responseBody.hint) {
+          errMsg = responseBody.hint;
+        } else {
+          errMsg = responseText || response.statusText;
+        }
+
+        if (response.status === 404) {
+          setWebhookTestResult({
+            success: false,
+            status: 404,
+            message: isRTL 
+              ? 'فشل الاتصال (خطأ 404): الويب هوك "datam" غير مسجل حالياً في n8n. يرجى الضغط أولاً على "Execute workflow" أو زر تشغيل مسار العمل (البرتقالي) في n8n لحث مسار العمل على الاستماع، ثم أعد المحاولة فوراً.' 
+              : 'Connection Failed (Error 404): Webhook "datam" is not registered in n8n. Make sure you first click "Listen for test event" or "Execute workflow" (the orange button) in n8n.'
+          });
+        } else {
+          setWebhookTestResult({
+            success: false,
+            status: response.status,
+            message: isRTL 
+              ? `فشل الاتصال: رمز الاستجابة ${response.status} (${errMsg || 'خطأ غير معروف'})` 
+              : `Connection Failed: HTTP ${response.status} (${errMsg || 'Unknown Error'})`
+          });
+        }
+      }
+    } catch (err: any) {
+      console.error("================== TEST WEBHOOK CONNECTION EXCEPTION =============");
+      console.error(`[Test Connection Fatal Exception]:`, err);
+      console.error(`[Faulty Destination URL]: ${targetWebhook}`);
+      console.error("===================================================================");
+      setWebhookTestResult({
+        success: false,
+        status: 0,
+        message: isRTL
+          ? `فشل الاتصال بالويب هوك تماماً: ${err?.message || 'خطأ شبكة أو CORS'}`
+          : `Failed to connect to the Webhook: ${err?.message || 'Network or CORS Error'}`
+      });
+    } finally {
+      setIsTestingWebhook(false);
     }
   };
 
@@ -467,13 +689,13 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Target Audience Segment Presets (Tabs) */}
-      <div className="backdrop-blur-md rounded-3xl border border-indigo-100/80 dark:border-gray-800/40 bg-indigo-50/30 dark:bg-gray-950/20 p-4.5 shadow-sm text-start">
+      <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-amber-500/20 dark:border-[#1e293b]/50 text-start">
         <div className="flex items-center gap-2 mb-3">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
           </span>
-          <h4 className="font-sans text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+          <h4 className="font-sans text-[11px] font-bold text-amber-800 dark:text-amber-500 uppercase tracking-widest">
             {UI.audiencePresets}
           </h4>
         </div>
@@ -481,50 +703,50 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         <div className="flex flex-wrap gap-2.5">
           <button
             onClick={() => { setActiveAudience('all'); setSelectedCustomerIds([]); }}
-            className={`px-4 py-2 rounded-2xl font-sans text-xs font-semibold transition-all duration-200 cursor-pointer
+            className={`px-4.5 py-2.5 rounded-2xl font-sans text-xs font-bold transition-all duration-300 cursor-pointer border shadow-sm
               ${activeAudience === 'all' 
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/10' 
-                : 'bg-white/80 dark:bg-gray-950/30 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/40'}`}
+                ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white border-transparent shadow-md shadow-indigo-600/20 active:scale-95' 
+                : 'bg-white/95 dark:bg-zinc-900/90 hover:bg-indigo-50/50 dark:hover:bg-zinc-800/80 text-gray-700 dark:text-gray-300 border-indigo-100/60 dark:border-zinc-800/80 hover:border-indigo-200'}`}
           >
             🌟 {UI.audienceAll}
           </button>
           
           <button
             onClick={() => { setActiveAudience('vip'); setSelectedCustomerIds([]); }}
-            className={`px-4 py-2 rounded-2xl font-sans text-xs font-semibold transition-all duration-200 cursor-pointer
+            className={`px-4.5 py-2.5 rounded-2xl font-sans text-xs font-bold transition-all duration-300 cursor-pointer border shadow-sm
               ${activeAudience === 'vip' 
-                ? 'bg-amber-500 text-white shadow-md shadow-amber-500/10' 
-                : 'bg-white/80 dark:bg-gray-950/30 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/40'}`}
+                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white border-transparent shadow-md shadow-amber-500/20 active:scale-95' 
+                : 'bg-white/95 dark:bg-zinc-900/90 hover:bg-amber-50/55 dark:hover:bg-zinc-800/80 text-gray-700 dark:text-gray-300 border-amber-100/60 dark:border-zinc-800/80 hover:border-amber-200'}`}
           >
             👑 {UI.audienceVip}
           </button>
 
           <button
             onClick={() => { setActiveAudience('new_leads'); setSelectedCustomerIds([]); }}
-            className={`px-4 py-2 rounded-2xl font-sans text-xs font-semibold transition-all duration-200 cursor-pointer
+            className={`px-4.5 py-2.5 rounded-2xl font-sans text-xs font-bold transition-all duration-300 cursor-pointer border shadow-sm
               ${activeAudience === 'new_leads' 
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/10' 
-                : 'bg-white/80 dark:bg-gray-950/30 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/40'}`}
+                ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white border-transparent shadow-md shadow-blue-600/20 active:scale-95' 
+                : 'bg-white/95 dark:bg-zinc-900/90 hover:bg-blue-50/55 dark:hover:bg-zinc-800/80 text-gray-700 dark:text-gray-300 border-blue-100/60 dark:border-zinc-800/80 hover:border-blue-200'}`}
           >
             ⚡ {UI.audienceNew}
           </button>
 
           <button
             onClick={() => { setActiveAudience('winback'); setSelectedCustomerIds([]); }}
-            className={`px-4 py-2 rounded-2xl font-sans text-xs font-semibold transition-all duration-200 cursor-pointer
+            className={`px-4.5 py-2.5 rounded-2xl font-sans text-xs font-bold transition-all duration-300 cursor-pointer border shadow-sm
               ${activeAudience === 'winback' 
-                ? 'bg-rose-500 text-white shadow-md shadow-rose-500/10' 
-                : 'bg-white/80 dark:bg-gray-950/30 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/40'}`}
+                ? 'bg-gradient-to-r from-rose-500 to-rose-600 text-white border-transparent shadow-md shadow-rose-500/20 active:scale-95' 
+                : 'bg-white/95 dark:bg-zinc-900/90 hover:bg-rose-50/55 dark:hover:bg-zinc-800/80 text-gray-700 dark:text-gray-300 border-rose-100/60 dark:border-zinc-800/80 hover:border-rose-200'}`}
           >
             🎯 {UI.audienceWinback}
           </button>
 
           <button
             onClick={() => { setActiveAudience('loyal'); setSelectedCustomerIds([]); }}
-            className={`px-4 py-2 rounded-2xl font-sans text-xs font-semibold transition-all duration-200 cursor-pointer
+            className={`px-4.5 py-2.5 rounded-2xl font-sans text-xs font-bold transition-all duration-300 cursor-pointer border shadow-sm
               ${activeAudience === 'loyal' 
-                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/10' 
-                : 'bg-white/80 dark:bg-gray-950/30 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/40'}`}
+                ? 'bg-gradient-to-r from-emerald-600 to-emerald-700 text-white border-transparent shadow-md shadow-emerald-500/20 active:scale-95' 
+                : 'bg-white/95 dark:bg-zinc-900/90 hover:bg-emerald-50/55 dark:hover:bg-zinc-800/80 text-gray-700 dark:text-gray-300 border-emerald-100/60 dark:border-zinc-800/80 hover:border-emerald-200'}`}
           >
             🤝 {UI.audienceLoyal}
           </button>
@@ -532,13 +754,13 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Primary Analytics, Filtering controls Panel */}
-      <div className="backdrop-blur-md rounded-3xl border border-indigo-100/60 dark:border-gray-800/40 bg-slate-50/80 dark:bg-gray-950/40 shadow-sm p-6 text-start">
+      <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-indigo-100/80 dark:border-[#1e293b]/50 text-start">
         
         {/* Row 1: Search & Governorate & Status & Action buttons */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-4">
           {/* Search box */}
           <div className="relative">
-            <span className={`absolute top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 ${isRTL ? 'right-4' : 'left-4'}`}>
+            <span className={`absolute top-1/2 -translate-y-1/2 text-indigo-500 dark:text-indigo-400 ${isRTL ? 'right-4' : 'left-4'}`}>
               <Search className="h-4.5 w-4.5" />
             </span>
             <input
@@ -546,7 +768,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={UI.search}
-              className={`w-full rounded-2xl border border-gray-200/80 bg-white/80 py-3 text-xs text-gray-800 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white placeholder-gray-400 focus:border-indigo-500
+              className={`w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-slate-100/50 py-3.5 text-xs text-gray-800 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white placeholder-gray-400/90 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-300
                 ${isRTL ? 'pl-4 pr-11' : 'pr-4 pl-11'}
               `}
             />
@@ -557,7 +779,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             <select
               value={selectedProvince}
               onChange={(e) => setSelectedProvince(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200/80 bg-white/80 px-4 py-3 font-sans text-xs font-medium text-gray-700 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white focus:border-indigo-500"
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-[#eaf0fe] px-4 py-3.5 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-350 cursor-pointer"
             >
               <option value="all">📍 {UI.allGov}</option>
               {uniqueProvinces.map(prov => (
@@ -571,7 +793,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200/80 bg-white/80 px-4 py-3 font-sans text-xs font-medium text-gray-700 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white focus:border-indigo-500"
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-[#eaf0fe] px-4 py-3.5 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-350 cursor-pointer"
             >
               <option value="all">📊 {UI.allStatuses}</option>
               <option value="new">{isRTL ? "مشتري حزمة (جديد)" : "Has New status"}</option>
@@ -587,7 +809,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             <button
               onClick={handleExportCSV}
               disabled={filteredCustomers.length === 0}
-              className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-[#090d16] hover:bg-indigo-600 px-3.5 py-3.5 font-sans text-xs font-bold text-white shadow-sm transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-gray-900 to-indigo-950 hover:from-indigo-650 hover:to-indigo-700 px-3.5 py-3.5 font-sans text-xs font-bold text-white shadow-md shadow-indigo-900/10 transition-all duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95"
             >
               <Download className="h-4 w-4" />
               <span>{isRTL ? 'Excel / CSV' : 'Export CSV'}</span>
@@ -596,25 +818,25 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             <button
               onClick={() => setIsPreviewModalOpen(true)}
               disabled={filteredCustomers.length === 0}
-              className="flex-1 flex items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white hover:bg-gray-50 px-3.5 py-3.5 font-sans text-xs font-bold text-gray-700 transition-all duration-200 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed animate-pulse"
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl border border-indigo-100 bg-white hover:bg-indigo-50/40 px-3.5 py-3.5 font-sans text-xs font-bold text-gray-700 transition-all duration-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-gray-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95 animate-pulse"
             >
-              <FileText className="h-4 w-4 text-emerald-500 animate-bounce" />
-              <span>{isRTL ? 'معاينة وطباعة طباعة' : 'Preview & Print'}</span>
+              <FileText className="h-4 w-4 text-emerald-500" />
+              <span>{isRTL ? 'معاينة وطباعة' : 'Preview & Print'}</span>
             </button>
           </div>
         </div>
 
         {/* Row 1b: Additional dynamic filters (Traffic channels, marketing override tags, sorting configs) */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3 mt-4 pt-4 border-t border-gray-100/40 dark:border-gray-800/35">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3 mt-4 pt-4 border-t border-indigo-100/40 dark:border-zinc-800/35">
           {/* Traffic Source selector */}
           <div className="flex flex-col gap-1.5 justify-center">
-            <label className="font-sans text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1">
               📣 {isRTL ? "قناة تسويق واستقطاب العميل" : "Customer Acquisition Channel"}
             </label>
             <select
               value={selectedSource}
               onChange={(e) => setSelectedSource(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200/80 bg-white/80 px-4 py-3 font-sans text-xs font-medium text-gray-700 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white focus:border-indigo-500"
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-[#eaf0fe] px-4 py-3.5 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-350 cursor-pointer"
             >
               <option value="all">📣 {isRTL ? "جميع قنوات التسويق والشركاء" : "All Traffic Sources"}</option>
               <option value="WhatsApp">💬 WhatsApp</option>
@@ -627,13 +849,13 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
           {/* Marketing Tag overrides */}
           <div className="flex flex-col gap-1.5 justify-center">
-            <label className="font-sans text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1">
               🏷️ {isRTL ? "تصنيف وتقييم العميل" : "Client Classification Tag"}
             </label>
             <select
               value={marketingTagFilter}
               onChange={(e) => setMarketingTagFilter(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200/80 bg-white/80 px-4 py-3 font-sans text-xs font-medium text-gray-700 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white focus:border-indigo-500"
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-[#eaf0fe] px-4 py-3.5 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-350 cursor-pointer"
             >
               <option value="all">🏷️ {isRTL ? "كافة التصنيفات التسويقية" : "All Marketing Tags"}</option>
               <option value="VIP">👑 VIP</option>
@@ -646,13 +868,13 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
           {/* Sorting Option */}
           <div className="flex flex-col gap-1.5 justify-center">
-            <label className="font-sans text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1">
               🔀 {isRTL ? "خيارات فرز وترتيب القائمة" : "Sorting Option parameters"}
             </label>
             <select
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200/80 bg-white/80 px-4 py-3 font-sans text-xs font-medium text-gray-700 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white focus:border-indigo-500"
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-[#eaf0fe] px-4 py-3.5 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-350 cursor-pointer"
             >
               <option value="spent_desc">💰 {isRTL ? "مشتريات ناجحة كاش (الأعلى فالأقل)" : "Spent (Highest to Lowest)"}</option>
               <option value="spent_asc">💰 {isRTL ? "مشتريات ناجحة كاش (الأقل فالأعلى)" : "Spent (Lowest to Highest)"}</option>
@@ -665,15 +887,15 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         </div>
 
         {/* Row 2: Sliders for minimum orders and total spendings */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 mt-6 pt-5 border-t border-gray-100/80 dark:border-gray-800/40">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 mt-6 pt-5 border-t border-indigo-100/40 dark:border-zinc-800/35">
           
           {/* Minimum Spending volume slider */}
-          <div className="space-y-2">
+          <div className="space-y-3.5 p-5 rounded-3xl bg-black/[0.07] dark:bg-black/40 border border-gray-200/80 dark:border-zinc-800/65 shadow-inner hover:shadow-md transition-all duration-300">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-sans font-semibold text-gray-500 dark:text-gray-400">
+              <span className="font-sans font-bold text-gray-700 dark:text-gray-300">
                 ⭐ {UI.minSpentLabel}:
               </span>
-              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+              <span className="font-mono font-black text-amber-800 dark:text-amber-300 bg-white/90 dark:bg-black/60 px-3.5 py-1.5 rounded-2xl shadow-xs border border-amber-200/50 dark:border-indigo-805/50 flex items-center gap-1.5 font-bold">
                 {minSpent} {isRTL ? 'ج.م' : 'EGP'}
               </span>
             </div>
@@ -684,17 +906,17 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
               step="50"
               value={minSpent}
               onChange={(e) => setMinSpent(Number(e.target.value))}
-              className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-800 accent-indigo-600 focus:outline-none"
+              className="w-full h-1.5 bg-gray-300/60 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-500 focus:outline-none"
             />
           </div>
 
           {/* Minimum overall orders slider */}
-          <div className="space-y-2">
+          <div className="space-y-3.5 p-5 rounded-3xl bg-black/[0.07] dark:bg-black/40 border border-gray-200/80 dark:border-zinc-800/65 shadow-inner hover:shadow-md transition-all duration-300">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-sans font-semibold text-gray-500 dark:text-gray-400">
+              <span className="font-sans font-bold text-gray-700 dark:text-gray-300">
                 📦 {UI.minOrdersLabel}:
               </span>
-              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+              <span className="font-mono font-black text-indigo-800 dark:text-indigo-300 bg-white/90 dark:bg-black/60 px-3.5 py-1.5 rounded-2xl shadow-xs border border-violet-200/50 dark:border-indigo-805/50 flex items-center gap-1.5 font-bold">
                 {minOrders} {isRTL ? 'طلبات' : 'Orders'}
               </span>
             </div>
@@ -705,7 +927,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
               step="1"
               value={minOrders}
               onChange={(e) => setMinOrders(Number(e.target.value))}
-              className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-800 accent-indigo-600 focus:outline-none"
+              className="w-full h-1.5 bg-gray-300/60 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-600 focus:outline-none"
             />
           </div>
         </div>
@@ -725,11 +947,11 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Main Derived Customers Table */}
-      <div className="backdrop-blur-md overflow-hidden rounded-3xl border border-indigo-200 dark:border-zinc-805 bg-gradient-to-br from-indigo-100/60 via-indigo-50/40 to-purple-100/50 dark:bg-zinc-950/80 shadow-sm text-start">
+      <div className="backdrop-blur-md overflow-hidden rounded-3xl bg-white dark:bg-[#111625] shadow-md hover:shadow-lg transition-all duration-300 border border-indigo-200 dark:border-[#1e293b]/50 text-start">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-start text-sm">
             <thead>
-              <tr className="border-b border-indigo-100 bg-indigo-100/40 text-xs font-bold text-gray-700 dark:border-gray-800/40 dark:bg-gray-900/20 dark:text-gray-400 uppercase tracking-wider">
+              <tr className="border-b border-indigo-100 bg-indigo-100/40 text-xs font-bold text-gray-700 dark:border-zinc-800/80 dark:bg-zinc-900/80 dark:text-zinc-300 uppercase tracking-wider">
                 <th className="px-5 py-4 w-12 text-center">
                   <input
                     type="checkbox"
@@ -768,7 +990,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
                       <motion.tr
                         layoutId={`customer-row-${customer.id}`}
                         key={customer.id}
-                        className="hover:bg-gray-50/[0.4] transition-colors duration-150 group"
+                        className="hover:bg-gray-50/[0.4] dark:hover:bg-zinc-900/30 transition-colors duration-150 group"
                       >
                         {/* Selector check */}
                         <td className="px-5 py-4.5 text-center">
@@ -794,7 +1016,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
                         {/* Phone with WhatsApp fast link */}
                         <td className="px-5 py-4.5">
-                          <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-gray-600 dark:text-gray-400">
+                          <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-gray-600 dark:text-zinc-305">
                             <Phone className="h-3.5 w-3.5 text-gray-400 shrink-0" />
                             <a 
                               href={`https://wa.me/${customer.phone.replace(/[^0-9]/g, '')}`} 
@@ -837,7 +1059,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
                         {/* Last purchase datetime */}
                         <td className="px-5 py-4.5">
-                          <span className="font-mono text-xs text-gray-400 dark:text-gray-500">
+                          <span className="font-mono text-xs text-gray-400 dark:text-zinc-350">
                             {customer.lastOrderDate}
                           </span>
                         </td>
@@ -867,7 +1089,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       </div>
 
       {/* Target Campaign Messaging Panel (Leverages Selected Customer Data) */}
-      <div className="backdrop-blur-md rounded-3xl border border-[#b2eae0]/80 dark:border-gray-800/40 bg-[#ebfbf8]/50 dark:bg-gray-950/40 shadow-sm p-6 text-start">
+      <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-[#b2eae0]/80 dark:border-[#1e293b]/50 text-start">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 shrink-0">
             <Sparkle className="h-5 w-5 animate-spin" style={{ animationDuration: '6s' }} />
@@ -889,6 +1111,8 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             placeholder={UI.campaignFieldPlaceholder}
             className="w-full min-h-[80px] rounded-2xl border border-gray-200/80 bg-white/85 p-4 font-sans text-xs text-gray-800 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white placeholder-gray-400 focus:border-indigo-500"
           />
+
+
 
           <div className="flex items-center justify-between">
             <span className="font-sans text-xs text-gray-400">

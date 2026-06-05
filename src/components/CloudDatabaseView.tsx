@@ -14,7 +14,12 @@ import {
   PlusCircle, 
   ArrowUpDown,
   Globe,
-  Wifi
+  Wifi,
+  Calendar,
+  Filter,
+  Edit3,
+  Check,
+  Download
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { dbClient as database } from '../dbClient';
@@ -55,13 +60,239 @@ export default function CloudDatabaseView({
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [dateFilter, setDateFilter] = useState<string>('all');
+  const [customDateValue, setCustomDateValue] = useState<string>('');
   const [sortField, setSortField] = useState<'date' | 'price' | 'customerName'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  // Custom Card Titles state (dynamic renaming)
+  const [cardNames, setCardNames] = useState<{ [key: string]: string }>(() => {
+    try {
+      const saved = localStorage.getItem('cloud_card_names');
+      let parsed = saved ? JSON.parse(saved) : {};
+      // Automatic upgrade of old titles to the new requested titles
+      const upgrades: { [key: string]: { old: string; new: string } } = {
+        volume: { old: 'إجمالي قيمة الطلبات السحابية', new: 'اجمالى قيمة الطلبات اليومية' },
+        active: { old: 'إجمالي الطلبات الفعالة', new: 'اجمالى قيم الطلبات الجديدة' },
+        completed: { old: 'المكتملة والمسلّمة', new: 'المكتملة والمسلة' },
+        avg_basket: { old: 'متوسط السلة الشرائية', new: 'متوسط المبيعات' }
+      };
+      let changed = false;
+      Object.keys(upgrades).forEach(key => {
+        if (!parsed[key] || parsed[key] === upgrades[key].old) {
+          parsed[key] = upgrades[key].new;
+          changed = true;
+        }
+      });
+      if (changed) {
+        localStorage.setItem('cloud_card_names', JSON.stringify(parsed));
+      }
+      return parsed;
+    } catch {
+      return {};
+    }
+  });
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [tempTitle, setTempTitle] = useState<string>('');
+
+  const handleRenameCard = (cardId: string, newTitle: string) => {
+    const updated = { ...cardNames, [cardId]: newTitle };
+    setCardNames(updated);
+    localStorage.setItem('cloud_card_names', JSON.stringify(updated));
+    setEditingCardId(null);
+  };
+
+  const renderCardTitle = (cardId: string, defaultArabic: string, defaultEnglish: string, textStyleClass: string) => {
+    const isEditing = editingCardId === cardId;
+    const currentTitle = cardNames[cardId] || (isRTL ? defaultArabic : defaultEnglish);
+
+    if (isEditing) {
+      return (
+        <div className="flex items-center gap-1 flex-1 min-w-0" onClick={(e) => e.stopPropagation()}>
+          <input
+            type="text"
+            value={tempTitle}
+            onChange={(e) => setTempTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                handleRenameCard(cardId, tempTitle);
+              } else if (e.key === 'Escape') {
+                setEditingCardId(null);
+              }
+            }}
+            className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs text-slate-800 dark:text-zinc-100 font-bold w-full outline-none focus:ring-1 focus:ring-indigo-500"
+            autoFocus
+          />
+          <button
+            onClick={() => handleRenameCard(cardId, tempTitle)}
+            className="p-1 rounded bg-emerald-500 hover:bg-emerald-600 text-white cursor-pointer shrink-0"
+            title={isRTL ? 'حفظ' : 'Save'}
+          >
+            <Check className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex items-center gap-1.5 group select-none flex-1 min-w-0">
+        <span className={`font-sans text-[11px] md:text-xs font-black truncate ${textStyleClass}`}>
+          {currentTitle}
+        </span>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            setEditingCardId(cardId);
+            setTempTitle(currentTitle);
+          }}
+          className="opacity-60 hover:opacity-100 p-1 text-gray-400 hover:text-indigo-500 dark:hover:text-amber-400 transition-opacity cursor-pointer duration-200 shrink-0"
+          title={isRTL ? 'تعديل اسم الكارت' : 'Rename Card'}
+        >
+          <Edit3 className="h-3 w-3" />
+        </button>
+      </div>
+    );
+  };
 
   const ordersRef = useRef<Order[]>([]);
   ordersRef.current = orders;
 
   const isRTL = language === 'ar';
+
+  const escapeCsvCell = (value: any): string => {
+    let str = value === undefined || value === null ? '' : String(value);
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+      str = '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+  };
+
+  const handleExportToCSV = () => {
+    try {
+      const exportedCount = sortedOrders.length;
+      const exportedTotal = sortedOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+      const exportedAvg = exportedCount > 0 ? Math.round(exportedTotal / exportedCount) : 0;
+      const exportedDelivered = sortedOrders.filter(o => o.status === 'delivered').length;
+
+      const timestamp = new Date().toLocaleString(isRTL ? 'ar-EG' : 'en-US');
+
+      const titleLine = isRTL 
+        ? 'تقرير إحصائيات الطلبات والبيانات الحالية (نسخة احتياطية)' 
+        : 'Order Statistics & Current Data Report (Backup)';
+      
+      const metaDate = isRTL ? 'تاريخ التصدير' : 'Export Date';
+      const metaCount = isRTL ? 'عدد الطلبات المصدرة' : 'Exported Orders Count';
+      const metaTotal = isRTL ? 'إجمالي قيمة المبيعات (ج.م)' : 'Total Sales Value (EGP)';
+      const metaAvg = isRTL ? 'متوسط المبيعات (ج.م)' : 'Average Sales Value (EGP)';
+      const metaDelivered = isRTL ? 'الطلبات المكتملة والمسلّمة' : 'Completed & Delivered Orders';
+      const metaSearch = isRTL ? 'عبارة البحث المستخدمة' : 'Active Search Filter';
+      const metaStatusFilter = isRTL ? 'فلترة حالة الطلب' : 'Active Status Filter';
+      const metaDateFilter = isRTL ? 'فلترة نطاق التاريخ' : 'Active Date Filter';
+
+      const colId = isRTL ? 'كود الطلب' : 'Order ID';
+      const colName = isRTL ? 'اسم العميل' : 'Customer Name';
+      const colPhone = isRTL ? 'رقم الهاتف' : 'Phone Number';
+      const colProvince = isRTL ? 'المحافظة' : 'Province';
+      const colProduct = isRTL ? 'المنتج' : 'Product';
+      const colPrice = isRTL ? 'القيمة (ج.م)' : 'Value (EGP)';
+      const colStatus = isRTL ? 'حالة الطلب' : 'Order Status';
+      const colDate = isRTL ? 'تاريخ ووقت الطلب' : 'Order Date & Time';
+      const colEmail = isRTL ? 'البريد الإلكتروني' : 'Email Address';
+      const colSegment = isRTL ? 'الفئة التسويقية' : 'Marketing Segment';
+      const colSource = isRTL ? 'مصدر العميل' : 'Customer Source';
+
+      const csvRows: string[][] = [];
+      csvRows.push([titleLine]);
+      csvRows.push([metaDate, timestamp]);
+      csvRows.push([metaCount, String(exportedCount)]);
+      csvRows.push([metaTotal, String(exportedTotal)]);
+      csvRows.push([metaAvg, String(exportedAvg)]);
+      csvRows.push([metaDelivered, String(exportedDelivered)]);
+      csvRows.push([metaSearch, searchQuery || (isRTL ? 'لا يوجد' : 'None')]);
+      csvRows.push([metaStatusFilter, statusFilter === 'all' ? (isRTL ? 'الكل' : 'All') : (isRTL ? statusLabels[statusFilter as OrderStatus]?.ar || statusFilter : statusFilter)]);
+      csvRows.push([metaDateFilter, dateFilter === 'all' ? (isRTL ? 'كل الأوقات' : 'All Time') : dateFilter]);
+      csvRows.push([]); // blank separator
+
+      csvRows.push([
+        colId,
+        colName,
+        colPhone,
+        colProvince,
+        colProduct,
+        colPrice,
+        colStatus,
+        colDate,
+        colEmail,
+        colSegment,
+        colSource
+      ]);
+
+      sortedOrders.forEach((order) => {
+        const orderStatusLabel = isRTL 
+          ? statusLabels[order.status]?.ar || order.status
+          : statusLabels[order.status]?.en || order.status;
+        
+        const orderSegmentLabel = isRTL
+          ? marketingSegmentLabels[order.marketingSegment || 'New']?.ar || order.marketingSegment || 'جديد'
+          : marketingSegmentLabels[order.marketingSegment || 'New']?.en || order.marketingSegment || 'New';
+
+        const orderSourceLabel = isRTL
+          ? customerSourceLabels[order.customerSource || 'Other']?.ar || order.customerSource || 'آخر'
+          : customerSourceLabels[order.customerSource || 'Other']?.en || order.customerSource || 'Other';
+
+        csvRows.push([
+          order.id,
+          order.customerName,
+          order.phone,
+          order.province,
+          order.product,
+          String(order.price || 0),
+          orderStatusLabel,
+          order.date,
+          order.email || '',
+          orderSegmentLabel,
+          orderSourceLabel
+        ]);
+      });
+
+      const csvString = csvRows
+        .map(row => row.map(escapeCsvCell).join(','))
+        .join('\n');
+
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + csvString], { type: 'text/csv;charset=utf-8;' });
+      
+      const link = document.createElement('a');
+      if (link.download !== undefined) {
+        const url = URL.createObjectURL(blob);
+        link.setAttribute('href', url);
+        
+        const fileDate = new Date().toISOString().split('T')[0];
+        const filename = isRTL 
+          ? `تقرير_إحصائيات_الطلب_نسخة_احتياطية_${fileDate}.csv`
+          : `orders_backup_report_${fileDate}.csv`;
+          
+        link.setAttribute('download', filename);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        
+        showCustomToast(
+          isRTL 
+            ? '✓ تم تصدير إحصائيات الطلبات بنجاح إلى ملف CSV وحفظه محلياً!' 
+            : '✓ Statistics and report successfully exported to CSV backup file!'
+        );
+      }
+    } catch (err: any) {
+      console.error('CSV export error:', err);
+      showCustomToast(
+        isRTL 
+          ? '❌ فشل تصدير البيانات إلى ملف CSV' 
+          : '❌ Failed to export CSV backup file'
+      );
+    }
+  };
 
   // Normalize incoming database rows cleanly to fit the local Order type
   const mapDatabaseRow = (row: any): Order => {
@@ -249,9 +480,54 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
       order.product.toLowerCase().includes(rawQuery) ||
       order.province.toLowerCase().includes(rawQuery);
     
-    const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
+    let matchesStatus = false;
+    if (statusFilter === 'all') {
+      matchesStatus = true;
+    } else if (statusFilter === 'pending') {
+      // Pending represent new, confirmed, standard non-final status levels
+      matchesStatus = order.status === 'new' || order.status === 'confirmed' || order.status === 'shipped';
+    } else {
+      matchesStatus = order.status === statusFilter;
+    }
+
+    let matchesDate = true;
+    if (dateFilter !== 'all') {
+      try {
+        const orderDate = new Date(order.date);
+        if (!isNaN(orderDate.getTime())) {
+          const orderTime = orderDate.getTime();
+          const now = new Date();
+          
+          // Start of today (midnight)
+          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+          // Start of yesterday (24h back)
+          const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+          // Start of last 7 Days
+          const startOf7DaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
+          // Start of current month
+          const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+          if (dateFilter === 'today') {
+            matchesDate = orderTime >= startOfToday;
+          } else if (dateFilter === 'yesterday') {
+            matchesDate = orderTime >= startOfYesterday && orderTime < startOfToday;
+          } else if (dateFilter === 'week') {
+            matchesDate = orderTime >= startOf7DaysAgo;
+          } else if (dateFilter === 'month') {
+            matchesDate = orderTime >= startOfMonth;
+          } else if (dateFilter === 'custom' && customDateValue) {
+            const [yr, mo, dy] = customDateValue.split('-').map(Number);
+            const targetDayStart = new Date(yr, mo - 1, dy).getTime();
+            const targetDayEnd = targetDayStart + 24 * 60 * 60 * 1000;
+            matchesDate = orderTime >= targetDayStart && orderTime < targetDayEnd;
+          }
+        }
+      } catch (err) {
+        console.error("Error filtering dynamically by Date:", err);
+      }
+    }
     
-    return matchesSearch && matchesStatus;
+    return matchesSearch && matchesStatus && matchesDate;
   });
 
   const sortedOrders = [...filteredOrders].sort((a, b) => {
@@ -378,7 +654,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
     <div className="space-y-6 text-start">
       
       {/* 1. Database Status Banner */}
-      <div className="flex flex-col gap-4 rounded-3xl bg-white p-5 shadow-sm dark:bg-[#111625] border border-gray-100 dark:border-gray-800/10 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-4 rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 md:flex-row md:items-center md:justify-between">
         
         {/* Title and Active indicator signal */}
         <div className="flex items-center gap-3">
@@ -388,12 +664,12 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
           <div className="text-start">
             <div className="flex items-center gap-2">
               <h2 className="font-sans text-lg font-bold text-gray-900 dark:text-white">
-                {isRTL ? 'إدارة الطلبات السحابية اللحظية' : 'Live Cloud Database Manager'}
+                {isRTL ? 'إدارة الطلبات والعملاء' : 'Live Cloud Database Manager'}
               </h2>
             </div>
             <p className="mt-1 font-sans text-xs text-gray-400 dark:text-gray-500">
               {isRTL 
-                ? 'عرض وإدارة الطلبات والعملاء وتصنيفاتها التسويقية المسجلة على الخادم السحابي الذكي مباشرة.' 
+                ? 'عرض وإدارة الطلبات والعملاء وتصنيفها التسويقي' 
                 : 'View and manage orders, acquisition channels, and marketing segments registered on the cloud database.'}
             </p>
           </div>
@@ -402,23 +678,23 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         {/* Top Control Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => setIsAdding(!isAdding)}
-            className={`rounded-xl px-4 py-2.5 text-xs font-bold transition duration-200 flex items-center gap-1.5 cursor-pointer border whitespace-nowrap
-              ${isAdding 
-                ? 'bg-emerald-600 border-transparent text-white shadow-md font-black hover:bg-emerald-700' 
-                : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-450 border-emerald-500/20'}`}
+            onClick={handleExportToCSV}
+            className="rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 border border-indigo-200/20 dark:border-indigo-800/10 px-4 py-2.5 text-xs font-bold transition duration-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm"
+            title={isRTL ? 'تصدير البيانات والنسخة الاحتياطية كملف CSV' : 'Export current statistics and database reports to CSV'}
           >
-            <PlusCircle className="h-3.5 w-3.5" />
-            <span>{isRTL ? 'إضافة طلب جديد' : 'Add New Order'}</span>
+            <Download className="h-3.5 w-3.5 text-indigo-650 dark:text-indigo-400" />
+            <span>{isRTL ? 'تصدير التقارير (CSV)' : 'Export CSV Backup'}</span>
           </button>
 
           <button
-            onClick={() => fetchDatabaseOrders()}
-            disabled={isLoading}
-            className="rounded-xl bg-gray-50 hover:bg-gray-100 dark:bg-gray-900 dark:hover:bg-gray-800 border border-gray-200/10 text-gray-700 dark:text-gray-300 px-4 py-2.5 text-xs font-bold transition duration-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            onClick={() => setIsAdding(!isAdding)}
+            className={`rounded-xl px-4 py-2.5 text-xs font-bold transition duration-200 flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shadow-sm
+              ${isAdding 
+                ? 'bg-rose-600 hover:bg-rose-700 border-transparent text-white' 
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white border-transparent hover:scale-[1.02] active:scale-95'}`}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{isRTL ? 'مزامنة السحاب' : 'Pull Sync'}</span>
+            <PlusCircle className="h-3.5 w-3.5" />
+            <span>{isRTL ? 'إضافة طلب جديد' : 'Add New Order'}</span>
           </button>
         </div>
       </div>
@@ -432,7 +708,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
             exit={{ opacity: 0, height: 0 }}
             className="overflow-hidden"
           >
-            <form onSubmit={handleInsertOrder} className="rounded-3xl bg-white p-6 shadow-sm dark:bg-[#111625] border border-gray-100 dark:border-gray-800/10 space-y-4">
+            <form onSubmit={handleInsertOrder} className="rounded-3xl bg-white dark:bg-[#111625] p-6 sm:p-8 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
               <div className="flex items-center gap-2 border-b border-gray-100 dark:border-gray-800/40 pb-3">
                 <PlusCircle className="h-5 w-5 text-emerald-500" />
                 <h3 className="font-sans text-sm font-black text-gray-900 dark:text-white">
@@ -581,7 +857,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 text-xs font-bold transition duration-200 shadow-lg shadow-emerald-555/10 flex items-center gap-1.5 cursor-pointer"
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 text-xs font-bold transition duration-200 shadow-lg shadow-emerald-550/10 flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>{isRTL ? 'تأكيد الحفظ وإضافة الطلب' : 'Confirm & Save'}</span>
                 </button>
@@ -594,17 +870,15 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
       {/* 3. Live Statistics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Price */}
-        <div className="rounded-3xl bg-emerald-50/70 p-5 shadow-sm dark:bg-zinc-950/80 border border-emerald-300 dark:border-zinc-800 text-start flex flex-col justify-between">
+        <div className="rounded-3xl bg-emerald-50/70 p-4 shadow-sm dark:bg-zinc-950/80 border border-emerald-300 dark:border-zinc-800 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-sans text-xs md:text-sm font-black text-emerald-800 dark:text-emerald-400">
-              {isRTL ? 'إجمالي قيمة الطلبات السحابية' : 'Direct Cloud Volume'}
-            </span>
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-550/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+            {renderCardTitle('volume', 'اجمالى قيمة الطلبات اليومية', 'Daily Value', 'text-emerald-800 dark:text-emerald-400')}
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-555/10 text-emerald-600 dark:text-emerald-400 shrink-0">
               <DollarSign className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-4">
-            <div className="font-sans text-3xl md:text-3.5xl font-black text-gray-950 dark:text-white leading-none">
+          <div className="mt-2.5">
+            <div className="font-sans text-xl md:text-2xl font-black text-gray-955 dark:text-white leading-none">
               {totalPrice.toLocaleString()} <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">{isRTL ? 'ج.م' : 'EGP'}</span>
             </div>
             <div className="mt-2 text-[10px] text-gray-400 flex items-center gap-1 font-sans">
@@ -615,17 +889,15 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         </div>
 
         {/* Total Orders counter */}
-        <div className="rounded-3xl bg-blue-50/70 p-5 shadow-sm dark:bg-zinc-950/80 border border-blue-300 dark:border-zinc-800 text-start flex flex-col justify-between">
+        <div className="rounded-3xl bg-blue-50/70 p-4 shadow-sm dark:bg-zinc-950/80 border border-blue-300 dark:border-zinc-800 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-sans text-xs md:text-sm font-black text-blue-800 dark:text-blue-400">
-              {isRTL ? 'إجمالي الطلبات الفعالة' : 'Total Active Orders'}
-            </span>
+            {renderCardTitle('active', 'اجمالى قيم الطلبات الجديدة', 'Total New Orders', 'text-blue-800 dark:text-blue-400')}
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
               <ShoppingCart className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-4">
-            <div className="font-sans text-3xl md:text-3.5xl font-black text-gray-955 dark:text-white leading-none">
+          <div className="mt-2.5">
+            <div className="font-sans text-xl md:text-2xl font-black text-gray-955 dark:text-white leading-none">
               {totalCount} <span className="text-xs text-gray-500 dark:text-gray-400 font-bold">{isRTL ? 'طلب' : 'orders'}</span>
             </div>
             <div className="mt-2 text-[10px] text-gray-400 flex items-center gap-1 font-sans">
@@ -636,17 +908,15 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         </div>
 
         {/* Delivered order rows */}
-        <div className="rounded-3xl bg-teal-50/70 p-5 shadow-sm dark:bg-zinc-950/80 border border-teal-300 dark:border-zinc-800 text-start flex flex-col justify-between">
+        <div className="rounded-3xl bg-teal-50/70 p-4 shadow-sm dark:bg-zinc-950/80 border border-teal-300 dark:border-zinc-800 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-sans text-xs md:text-sm font-black text-teal-800 dark:text-teal-400">
-              {isRTL ? 'المكتملة والمسلّمة' : 'Completed (Delivered)'}
-            </span>
+            {renderCardTitle('completed', 'المكتملة والمسلة', 'Completed (Delivered)', 'text-teal-800 dark:text-teal-400')}
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 shrink-0">
               <CheckCircle2 className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-4">
-            <div className="font-sans text-3xl md:text-3.5xl font-black text-gray-955 dark:text-white leading-none">
+          <div className="mt-2.5">
+            <div className="font-sans text-xl md:text-2xl font-black text-gray-955 dark:text-white leading-none">
               {completedCount} <span className="text-xs text-gray-500 dark:text-gray-400 font-bold">{isRTL ? 'طلب' : 'orders'}</span>
             </div>
             <div className="mt-2 text-[10px] text-teal-600 dark:text-teal-400 flex items-center gap-1 font-sans font-bold">
@@ -657,17 +927,15 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         </div>
 
         {/* Average transaction pricing basket */}
-        <div className="rounded-3xl bg-amber-50/70 p-5 shadow-sm dark:bg-zinc-950/80 border border-amber-300 dark:border-zinc-800 text-start flex flex-col justify-between">
+        <div className="rounded-3xl bg-amber-50/70 p-4 shadow-sm dark:bg-zinc-950/80 border border-amber-300 dark:border-zinc-800 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-sans text-xs md:text-sm font-black text-amber-800 dark:text-amber-400">
-              {isRTL ? 'متوسط السلة الشرائية' : 'Average Basket Value'}
-            </span>
+            {renderCardTitle('avg_basket', 'متوسط المبيعات', 'Average Sales Value', 'text-amber-800 dark:text-amber-400')}
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
               <TrendingUp className="h-5 w-5" />
             </div>
           </div>
-          <div className="mt-4">
-            <div className="font-sans text-3xl md:text-3.5xl font-black text-gray-900 dark:text-white leading-none">
+          <div className="mt-2.5">
+            <div className="font-sans text-xl md:text-2xl font-black text-gray-900 dark:text-white leading-none">
               {avgPrice.toLocaleString()} <span className="text-xs text-gray-400 font-bold">{isRTL ? 'ج.م' : 'EGP'}</span>
             </div>
             <div className="mt-2 text-[10px] text-gray-400 flex items-center gap-1 font-sans">
@@ -679,45 +947,131 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
       </div>
 
       {/* 5. Main Filter table grid */}
-      <div className="rounded-3xl bg-gradient-to-br from-indigo-100/60 via-indigo-50/40 to-purple-100/50 dark:bg-zinc-950/80 border border-indigo-200 dark:border-zinc-800 space-y-5 text-start p-6 shadow-sm">
+      <div className="rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-indigo-100/60 dark:border-[#1e293b]/50 space-y-5 text-start">
         
         {/* Search controls */}
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative flex-1 max-w-sm">
-            <span className="absolute inset-y-0 right-3.5 flex items-center pr-1.5 text-gray-400">
-              <Search className="h-4 w-4" />
-            </span>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-2xl border border-gray-200 bg-gray-50 py-2.5 pl-4 pr-11 text-xs text-gray-700 shadow-inner focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300"
-              placeholder={isRTL ? 'ابحث بالاسم، الهاتف، المنتج، المدينة...' : 'Search cloud ledger active requests...'}
-            />
+        <div className="space-y-4">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            {/* Search Input */}
+            <div className="relative flex-1 max-w-sm">
+              <span className={`absolute inset-y-0 ${isRTL ? 'right-3.5 pr-1.5' : 'left-3.5 pl-1.5'} flex items-center text-gray-400`}>
+                <Search className="h-4 w-4" />
+              </span>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className={`w-full rounded-2xl border border-gray-200 bg-gray-50 py-2.5 text-xs text-gray-700 shadow-inner focus:border-indigo-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300 ${isRTL ? 'pl-4 pr-11 text-right' : 'pr-4 pl-11 text-left'}`}
+                placeholder={isRTL ? 'ابحث بالاسم، الهاتف، المنتج، المدينة...' : 'Search customer name, phone, product, province...'}
+              />
+            </div>
+
+            {/* Quick status filter badges */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-505 dark:text-zinc-400">
+                <Filter className="h-3.5 w-3.5 text-emerald-500" />
+                <span>{isRTL ? 'حالة الطلب:' : 'Order Status:'}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['all', 'pending', 'new', 'confirmed', 'shipped', 'delivered', 'cancelled'].map((status) => {
+                  const active = statusFilter === status;
+                  let label = isRTL ? 'الكل' : 'All';
+                  
+                  if (status === 'pending') {
+                    label = isRTL ? 'قيد الانتظار (معلقة) ⏳' : 'Pending ⏳';
+                  } else if (status !== 'all') {
+                    label = isRTL ? statusLabels[status as OrderStatus].ar : statusLabels[status as OrderStatus].en;
+                  }
+                  
+                  let activeClass = 'bg-emerald-600 text-white shadow-md';
+                  if (status === 'pending') {
+                    activeClass = 'bg-amber-500 hover:bg-amber-600 text-white shadow-md';
+                  } else if (status === 'cancelled') {
+                    activeClass = 'bg-rose-600 text-white shadow-md';
+                  } else if (status === 'new') {
+                    activeClass = 'bg-blue-600 text-white shadow-md';
+                  } else if (status === 'confirmed') {
+                    activeClass = 'bg-amber-600 text-white shadow-md';
+                  } else if (status === 'shipped') {
+                    activeClass = 'bg-indigo-600 text-white shadow-md';
+                  }
+
+                  return (
+                    <button
+                      key={status}
+                      onClick={() => setStatusFilter(status)}
+                      className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition duration-200 cursor-pointer
+                        ${active 
+                          ? activeClass 
+                          : 'bg-gray-100/80 hover:bg-gray-200 text-gray-600 dark:bg-gray-950/80 dark:text-gray-400 dark:hover:bg-gray-900 border border-gray-200/5'}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
-          {/* Quick filter checkboxes / badge tabs */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {['all', 'new', 'confirmed', 'shipped', 'delivered', 'cancelled'].map((status) => {
-              const active = statusFilter === status;
-              let label = isRTL ? 'الكل' : 'All';
-              if (status !== 'all') {
-                label = isRTL ? statusLabels[status as OrderStatus].ar : statusLabels[status as OrderStatus].en;
-              }
-              
-              return (
-                <button
-                  key={status}
-                  onClick={() => setStatusFilter(status)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition duration-200 cursor-pointer
-                    ${active 
-                      ? 'bg-emerald-600 text-white shadow-md' 
-                      : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-950 dark:text-gray-400 dark:hover:bg-gray-900 border border-gray-200/5'}`}
-                >
-                  {label}
-                </button>
-              );
-            })}
+          {/* Date Dynamic Filters Row */}
+          <div className="flex flex-col gap-2.5 pt-2 border-t border-gray-100/50 dark:border-zinc-800/40">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-505 dark:text-zinc-400">
+              <Calendar className="h-3.5 w-3.5 text-indigo-500" />
+              <span>{isRTL ? 'فلترة حسب التاريخ:' : 'Date Filter:'}</span>
+            </div>
+            
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { key: 'all', ar: 'كل الأوقات 🌐', en: 'All Time 🌐' },
+                { key: 'today', ar: 'اليوم 📅', en: 'Today 📅' },
+                { key: 'yesterday', ar: 'أمس 🗓️', en: 'Yesterday 🗓️' },
+                { key: 'week', ar: 'آخر 7 أيام ⏳', en: 'Last 7 Days ⏳' },
+                { key: 'month', ar: 'هذا الشهر 📊', en: 'This Month 📊' },
+                { key: 'custom', ar: 'تاريخ مخصص 🧪', en: 'Custom Date 🧪' }
+              ].map((df) => {
+                const active = dateFilter === df.key;
+                return (
+                  <button
+                    key={df.key}
+                    onClick={() => setDateFilter(df.key)}
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition duration-200 cursor-pointer
+                      ${active 
+                        ? 'bg-indigo-600 text-white shadow-md' 
+                        : 'bg-gray-100/80 hover:bg-gray-200 text-gray-650 dark:bg-gray-950/80 dark:text-gray-400 dark:hover:bg-gray-900 border border-gray-200/5'}`}
+                  >
+                    {isRTL ? df.ar : df.en}
+                  </button>
+                );
+              })}
+
+              {/* Specific custom date picker field */}
+              {dateFilter === 'custom' && (
+                <div className="flex items-center gap-1.5 animate-fadeIn">
+                  <input
+                    type="date"
+                    value={customDateValue}
+                    onChange={(e) => setCustomDateValue(e.target.value)}
+                    className="rounded-xl border border-gray-200/80 bg-gray-50 dark:border-zinc-805 dark:bg-gray-950 dark:text-white px-2.5 py-1.5 text-[11px] outline-none text-gray-850 focus:border-indigo-500"
+                  />
+                  {customDateValue && (
+                    <button
+                      onClick={() => setCustomDateValue('')}
+                      className="rounded-lg bg-gray-100 dark:bg-zinc-800/80 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-white text-[10px] font-mono"
+                      title={isRTL ? "مسح التاريخ" : "Clear Date"}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Summary Counter badge */}
+              <div className={`mr-auto text-[10px] font-bold px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400 border border-emerald-500/15`}>
+                {isRTL 
+                  ? `تم العثور على ${sortedOrders.length} طلب مطابق` 
+                  : `Found ${sortedOrders.length} matches`}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -785,36 +1139,15 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
             
             <p className="font-sans text-xs text-gray-500 leading-relaxed max-w-2xl">
               {isRTL
-                ? 'تم الاتصال بالخادم السحابي بنجاح وتأمين قنوات الاتصال، ولكن جدول orders لا يحتوي على أي صفوف تجارية حالياً في قاعدة بياناتك.'
-                : 'Connected successfully to the cloud server, but database contains no active order records.'}
-            </p>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={handleCopySql}
-                className="rounded-xl bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-white px-4 py-2 text-xs font-bold transition duration-200 cursor-pointer"
-              >
-                {copiedSql ? (isRTL ? 'تم نسخ SQL! ✓' : 'SQL Copied!') : (isRTL ? 'نسخ كود تهيئة الجدول السحابي' : 'Copy Database configuration SQL')}
-              </button>
-            </div>
-          </div>
-        ) : sortedOrders.length === 0 ? (
-          <div className="rounded-2xl bg-gray-50 border border-dashed border-gray-200 p-10 text-center dark:bg-[#0e121e]/40 dark:border-gray-800 space-y-3">
-            <Database className="mx-auto h-9 w-9 text-gray-300" />
-            <h4 className="font-sans text-sm font-bold text-gray-700 dark:text-gray-350">
-              {isRTL ? 'لا توجد نتائج متطابقة للفلتر الحالي' : 'No Matching Rows Found'}
-            </h4>
-            <p className="mx-auto max-w-xs font-sans text-xs text-gray-400">
-              {isRTL 
-                ? 'لا توجد بيانات مطابقة لمعايير البحث الحالية.' 
-                : 'Double check filter keywords or search parameters.'}
+                ? 'تم الاتصال بالخادم السحابي بنجاح وتأمين قنوات الاتصال، ولكن جدول orders لا يحتوي على أي صفوف حالياً.'
+                : 'Connection successful but the live table has no active records currently.'}
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800/30">
+          <div className="overflow-x-auto rounded-2xl border border-gray-200 dark:border-gray-800 bg-slate-50/70 dark:bg-[#0c101d]/60 shadow-inner">
             <table className="w-full min-w-[700px] border-collapse text-right select-none">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-100/80 text-[11px] font-bold text-gray-400 dark:bg-gray-950/45 dark:border-gray-800/80">
+                <tr className="bg-slate-100/90 border-b border-gray-250 text-[11px] font-black text-gray-550 dark:bg-[#161d30] dark:border-zinc-800/80 dark:text-zinc-50">
                   <th className="py-3 px-4 text-center w-12">{isRTL ? 'مسح' : 'Delete'}</th>
                   <th className="py-3 px-4 cursor-pointer" onClick={() => handleSort('customerName')}>
                     <div className="flex items-center gap-1">
@@ -837,7 +1170,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   <th className="py-3 px-4 text-center">{isRTL ? 'المصدر' : 'Origin'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100/50 dark:divide-gray-800/20 text-xs text-gray-700 dark:text-gray-300">
+              <tbody className="divide-y divide-gray-100/50 dark:divide-zinc-800/35 text-xs text-gray-700 dark:text-zinc-300">
                 {sortedOrders.map((order) => {
                   const info = statusLabels[order.status] || statusLabels.new;
                   const segmentInfo = marketingSegmentLabels[order.marketingSegment || 'New'] || marketingSegmentLabels.New;
@@ -845,7 +1178,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   return (
                     <tr 
                       key={order.id} 
-                      className="hover:bg-gray-50/65 dark:hover:bg-gray-950/25 transition duration-150"
+                      className="hover:bg-indigo-50/50 dark:hover:bg-[#1e2538]/50 odd:bg-white even:bg-slate-100/40 dark:odd:bg-[#111625]/70 dark:even:bg-[#0c101d]/75 transition duration-150 border-b border-gray-100/40 dark:border-zinc-800/10"
                     >
                       {/* Delete item directly */}
                       <td className="py-3.5 px-4 text-center">
@@ -868,22 +1201,22 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                       </td>
 
                       {/* Phone values */}
-                      <td className="py-3.5 px-4 font-mono text-gray-500">
+                      <td className="py-3.5 px-4 font-mono text-gray-500 dark:text-zinc-350">
                         {order.phone}
                       </td>
 
                       {/* Item/product key */}
-                      <td className="py-3.5 px-4 font-medium text-gray-500 dark:text-gray-400">
+                      <td className="py-3.5 px-4 font-medium text-gray-500 dark:text-zinc-300">
                         {order.product}
                       </td>
 
                       {/* Row pricing mapped value */}
-                      <td className="py-3.5 px-4 font-black text-emerald-600 dark:text-emerald-400">
+                      <td className="py-3.5 px-4 font-black text-emerald-600 dark:text-emerald-450">
                         {order.price.toLocaleString()} {isRTL ? 'ج.م' : 'EGP'}
                       </td>
 
                       {/* Destination province */}
-                      <td className="py-3.5 px-4 font-sans text-gray-400">
+                      <td className="py-3.5 px-4 font-sans text-gray-400 dark:text-zinc-400">
                         {order.province}
                       </td>
 

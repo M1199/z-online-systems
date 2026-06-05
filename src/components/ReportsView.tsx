@@ -77,7 +77,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
       {/* Grid of Analytical KPIs */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
         {/* KPI 1 */}
-        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-gray-950/40 border border-white dark:border-gray-800/40 bg-white/70 shadow-sm">
+        <div className="backdrop-blur-md rounded-3xl p-6 bg-white dark:bg-[#111625] shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
               <BadgeDollarSign className="h-4.5 w-4.5" />
@@ -95,7 +95,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
         </div>
 
         {/* KPI 2 */}
-        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-gray-950/40 border border-white dark:border-gray-800/40 bg-white/70 shadow-sm">
+        <div className="backdrop-blur-md rounded-3xl p-6 bg-white dark:bg-[#111625] shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400">
               <ShoppingBag className="h-4.5 w-4.5" />
@@ -113,7 +113,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
         </div>
 
         {/* KPI 3 */}
-        <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-gray-950/40 border border-white dark:border-gray-800/40 bg-white/70 shadow-sm">
+        <div className="backdrop-blur-md rounded-3xl p-6 bg-white dark:bg-[#111625] shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
               <Award className="h-4.5 w-4.5" />
@@ -134,7 +134,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
       {/* Visual Charts Row */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Chart 1: Sales trends */}
-        <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-5 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm">
+        <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50">
           <h3 className="font-sans text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-4 text-start">
             {t.chartSalesOverTime}
           </h3>
@@ -166,7 +166,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
         </div>
 
         {/* Chart 2: Status distribution */}
-        <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-5 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm">
+        <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50">
           <h3 className="font-sans text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-4 text-start">
             {t.chartStatusDistribution}
           </h3>
@@ -200,7 +200,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 mt-6">
         
         {/* Detailed Sheet 1: Best-Selling Products */}
-        <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm text-start space-y-4">
+        <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 text-start space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800/40 pb-3">
             <h4 className="font-sans text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
               📦 {language === 'ar' ? "المنتجات الأكثر مبيعاً والأعلى عائدًا" : "Top Volume & High Revenue Products"}
@@ -277,7 +277,7 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
         </div>
 
         {/* Detailed Sheet 2: Geographical Province Performance */}
-        <div className="backdrop-blur-md rounded-3xl border border-white bg-white/70 p-6 dark:border-gray-800/40 dark:bg-gray-950/40 shadow-sm text-start space-y-4">
+        <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 text-start space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800/40 pb-3">
             <h4 className="font-sans text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
               📍 {language === 'ar' ? "التوزيع الجغرافي ونسبة التحصيل بالمحافظات" : "Geographical Sales & Colection Rates"}

@@ -202,7 +202,7 @@ export default function OrdersTable({
       </div>
 
       {/* Main Core Orders Table container */}
-      <div className="backdrop-blur-md overflow-hidden rounded-3xl border border-blue-300 dark:border-zinc-800 bg-gradient-to-br from-blue-100/60 via-blue-50/40 to-indigo-100/50 dark:bg-zinc-950/80 shadow-md">
+      <div className="backdrop-blur-md overflow-hidden rounded-3xl bg-white dark:bg-[#111625] shadow-md hover:shadow-lg transition-all duration-300 border border-blue-200 dark:border-[#1e293b]/50">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-start text-sm">
             <thead>
