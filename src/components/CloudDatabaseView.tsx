@@ -70,20 +70,30 @@ export default function CloudDatabaseView({
     try {
       const saved = localStorage.getItem('cloud_card_names');
       let parsed = saved ? JSON.parse(saved) : {};
-      // Automatic upgrade of old titles to the new requested titles
-      const upgrades: { [key: string]: { old: string; new: string } } = {
-        volume: { old: 'إجمالي قيمة الطلبات السحابية', new: 'اجمالى قيمة الطلبات اليومية' },
-        active: { old: 'إجمالي الطلبات الفعالة', new: 'اجمالى قيم الطلبات الجديدة' },
-        completed: { old: 'المكتملة والمسلّمة', new: 'المكتملة والمسلة' },
-        avg_basket: { old: 'متوسط السلة الشرائية', new: 'متوسط المبيعات' }
-      };
+      
       let changed = false;
-      Object.keys(upgrades).forEach(key => {
-        if (!parsed[key] || parsed[key] === upgrades[key].old) {
-          parsed[key] = upgrades[key].new;
-          changed = true;
-        }
-      });
+      
+      // Upgrade volume if it's any of the old titles
+      if (!parsed.volume || parsed.volume === 'إجمالي قيمة الطلبات السحابية' || parsed.volume === 'اجمالى قيمة الطلبات اليومية') {
+        parsed.volume = 'اجمالى الطلبات';
+        changed = true;
+      }
+      // Upgrade active if it's any of the old titles
+      if (!parsed.active || parsed.active === 'إجمالي الطلبات الفعالة' || parsed.active === 'اجمالى قيم الطلبات الجديدة') {
+        parsed.active = 'اجمالى الطلبات الجديدة';
+        changed = true;
+      }
+      // Upgrade completed if it's any of the old titles
+      if (!parsed.completed || parsed.completed === 'المكتملة والمسلّمة') {
+        parsed.completed = 'المكتملة والمسلة';
+        changed = true;
+      }
+      // Upgrade avg_basket if it's any of the old titles
+      if (!parsed.avg_basket || parsed.avg_basket === 'متوسط السلة الشرائية') {
+        parsed.avg_basket = 'متوسط المبيعات';
+        changed = true;
+      }
+      
       if (changed) {
         localStorage.setItem('cloud_card_names', JSON.stringify(parsed));
       }
@@ -872,7 +882,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         {/* Total Price */}
         <div className="rounded-3xl bg-emerald-50/70 p-4 shadow-sm dark:bg-zinc-950/80 border border-emerald-300 dark:border-zinc-800 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            {renderCardTitle('volume', 'اجمالى قيمة الطلبات اليومية', 'Daily Value', 'text-emerald-800 dark:text-emerald-400')}
+            {renderCardTitle('volume', 'اجمالى الطلبات', 'Daily Value', 'text-emerald-800 dark:text-emerald-400')}
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-555/10 text-emerald-600 dark:text-emerald-400 shrink-0">
               <DollarSign className="h-5 w-5" />
             </div>
@@ -891,7 +901,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         {/* Total Orders counter */}
         <div className="rounded-3xl bg-blue-50/70 p-4 shadow-sm dark:bg-zinc-950/80 border border-blue-300 dark:border-zinc-800 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            {renderCardTitle('active', 'اجمالى قيم الطلبات الجديدة', 'Total New Orders', 'text-blue-800 dark:text-blue-400')}
+            {renderCardTitle('active', 'اجمالى الطلبات الجديدة', 'Total New Orders', 'text-blue-800 dark:text-blue-400')}
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
               <ShoppingCart className="h-5 w-5" />
             </div>
@@ -1285,25 +1295,6 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
             </table>
           </div>
         )}
-
-        {/* Sync footer */}
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-t border-gray-100 dark:border-gray-800/40 pt-4 text-[11px] text-gray-400">
-          <div className="flex flex-wrap items-center gap-3">
-            <span>
-              {isRTL ? `المعروض: ${filteredOrders.length} صف من أصل ${totalCount}` : `Displaying ${filteredOrders.length} of ${totalCount} rows`}
-            </span>
-            <span>•</span>
-            <span className="flex items-center gap-1 font-mono">
-              <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              {isRTL ? 'قناة استقبال الخادم نشطة' : 'Database server connection alive'}
-            </span>
-          </div>
-          
-          <div className="inline-flex items-center gap-1 text-gray-500">
-            <span>{isRTL ? 'متصل بقاعدة البيانات السحابية الحقيقية' : 'Direct Cloud Query active'}</span>
-            <Zap className="h-3 w-3 text-emerald-500" />
-          </div>
-        </div>
       </div>
       
     </div>
