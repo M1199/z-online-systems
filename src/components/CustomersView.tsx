@@ -1,11 +1,13 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Order, OrderStatus } from '../types';
 import { 
   Users, Search, Filter, Download, FileText, Phone, MapPin, 
   Sparkles, Coins, ShoppingBag, SlidersHorizontal, UserCheck, 
-  Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle, Activity
+  Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle, Activity, Printer,
+  ChevronLeft, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import ShippingInvoiceModal from './ShippingInvoiceModal';
 
 interface CustomersViewProps {
   language: 'ar' | 'en';
@@ -22,11 +24,79 @@ export interface CustomerProfile {
   totalSpent: number;
   favoriteProduct: string;
   lastOrderDate: string;
+  lastOrderRawDate?: string;
   statusHistory: OrderStatus[];
   ordersList: Order[];
   marketingTag: 'VIP' | 'Regular' | 'Idle' | 'Winback' | 'New';
   customerSource: string;
 }
+
+// Robust cross-browser Arabic-English compliant date parser helper
+export const parseSafeDate = (dateStr: any): Date | null => {
+  if (!dateStr) return null;
+  if (dateStr instanceof Date) return isNaN(dateStr.getTime()) ? null : dateStr;
+
+  let cleanStr = String(dateStr).trim();
+  
+  // 1. Clear out common unicode bidirectional control characters often injected by Localized strings (e.g., \u200E)
+  cleanStr = cleanStr.replace(/[\u200E\u200F\u202A\u202B\u202C]/g, '').trim();
+  
+  // 2. Map Arabic numerals to English numerals
+  const arabicDigits = /[٠١٢٣٤٥٦٧٨٩]/g;
+  const arabicMap = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+  cleanStr = cleanStr.replace(arabicDigits, (m) => arabicMap['٠١٢٣٤٥٦٧٨٩'.indexOf(m)] || m);
+
+  // 3. If it's already in ISO style starting with Year, it's safe to parse directly
+  if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(cleanStr)) {
+    const d = new Date(cleanStr);
+    if (!isNaN(d.getTime())) return d;
+    // Try with T instead of space
+    const dWithT = new Date(cleanStr.replace(' ', 'T'));
+    if (!isNaN(dWithT.getTime())) return dWithT;
+  }
+
+  // 4. Try parsing custom slashes / dashes format where Year is at the end (e.g. "D/M/YYYY" or "DD/MM/YYYY")
+  const parts = cleanStr.match(/(\d+)/g);
+  if (parts && parts.length >= 3) {
+    const p1 = parseInt(parts[0], 10);
+    const p2 = parseInt(parts[1], 10);
+    const p3 = parseInt(parts[2], 10);
+    const hour = parts[3] ? parseInt(parts[3], 10) : 0;
+    const minute = parts[4] ? parseInt(parts[4], 10) : 0;
+    const second = parts[5] ? parseInt(parts[5], 10) : 0;
+
+    // Handle AM/PM for 12-hour format
+    let isPM = /م|PM/i.test(cleanStr);
+    let isAM = /ص|AM/i.test(cleanStr);
+    let adjustedHour = hour;
+    if (isPM && adjustedHour < 12) {
+      adjustedHour += 12;
+    } else if (isAM && adjustedHour === 12) {
+      adjustedHour = 0;
+    }
+
+    // If third segment is 4 digits (e.g. 10/6/2026 -> June 10)
+    if (p3 >= 1000) {
+      // In Arabic and European default toLocaleString, dates are Day/Month/Year.
+      // Day = p1, Month = p2, Year = p3.
+      const testDate = new Date(p3, p2 - 1, p1, adjustedHour, minute, second);
+      if (!isNaN(testDate.getTime())) return testDate;
+    } else if (p1 >= 1000) {
+      // Year/Month/Day
+      const testDate = new Date(p1, p2 - 1, p3, adjustedHour, minute, second);
+      if (!isNaN(testDate.getTime())) return testDate;
+    }
+  }
+
+  // 5. Fallback as a last resort
+  const fallback = new Date(cleanStr);
+  if (!isNaN(fallback.getTime())) return fallback;
+  
+  const fallbackT = new Date(cleanStr.replace(' ', 'T'));
+  if (!isNaN(fallbackT.getTime())) return fallbackT;
+
+  return null;
+};
 
 export default function CustomersView({ language, orders, marketingWebhookUrl }: CustomersViewProps) {
   const isRTL = language === 'ar';
@@ -35,12 +105,30 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
   const [search, setSearch] = useState('');
   const [selectedProvince, setSelectedProvince] = useState<string>('all');
   const [minSpent, setMinSpent] = useState<number>(0);
+  const [maxSpent, setMaxSpent] = useState<number | ''>('');
   const [minOrders, setMinOrders] = useState<number>(0);
+  const [maxOrders, setMaxOrders] = useState<number | ''>('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [activeAudience, setActiveAudience] = useState<string>('all'); // Prefetched Marketing Filters
   const [selectedSource, setSelectedSource] = useState<string>('all');
   const [marketingTagFilter, setMarketingTagFilter] = useState<string>('all');
   const [sortOption, setSortOption] = useState<string>('spent_desc');
+  const [selectedProduct, setSelectedProduct] = useState<string>('all');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [datePreset, setDatePreset] = useState<string>('all');
+
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  // Reset page to 1 when filters are changed
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    search, selectedProvince, minSpent, maxSpent, minOrders, maxOrders, 
+    statusFilter, activeAudience, selectedSource, marketingTagFilter, 
+    sortOption, selectedProduct, datePreset, startDate, endDate
+  ]);
 
   // Print PDF Preview Modal layout
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
@@ -48,10 +136,21 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
   // Multi-select for sending dynamic SMS / WhatsApp campaign
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
   const [campaignMessage, setCampaignMessage] = useState('');
+
+  const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [campaignMethod, setCampaignMethod] = useState<'POST' | 'GET'>('POST');
   const [isSendingCampaign, setIsSendingCampaign] = useState(false);
   const [campaignSuccess, setCampaignSuccess] = useState(false);
   const [campaignError, setCampaignError] = useState<string | null>(null);
+
+  // States for targeting third-party customer spreadsheets (Excel/CSV) outside of database
+  const [isExternalCampaignMode, setIsExternalCampaignMode] = useState(false);
+  const [externalCustomers, setExternalCustomers] = useState<{ name: string; phone: string }[]>([]);
+  const [externalFileName, setExternalFileName] = useState('');
+  const [manualRawText, setManualRawText] = useState('');
+  const [manualInputActive, setManualInputActive] = useState(false);
+  const [csvParseError, setCsvParseError] = useState<string | null>(null);
 
   // Webhook Tester Module State
   const [isTestingWebhook, setIsTestingWebhook] = useState(false);
@@ -61,11 +160,76 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     message: string;
   } | null>(null);
 
-  // Dynamic derivation of Customer Profiles from orders history
+  // 1. Filter orders based on order-level filters (Province, Status, Product, Source, Date range) exactly as in CloudDatabaseView
+  const activeOrders = useMemo(() => {
+    return orders.filter((order) => {
+      // Province match
+      if (selectedProvince !== 'all' && String(order.province || '').trim().toLowerCase() !== selectedProvince.trim().toLowerCase()) {
+        return false;
+      }
+
+      // Status match
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'pending') {
+          if (order.status !== 'new' && order.status !== 'confirmed' && order.status !== 'shipped') return false;
+        } else {
+          if (String(order.status).toLowerCase() !== statusFilter.toLowerCase()) return false;
+        }
+      }
+
+      // Product match
+      if (selectedProduct !== 'all' && String(order.product || '').trim().toLowerCase() !== selectedProduct.trim().toLowerCase()) {
+        return false;
+      }
+
+      // Traffic source match
+      if (selectedSource !== 'all' && String(order.customerSource || '').trim().toLowerCase() !== selectedSource.trim().toLowerCase()) {
+        return false;
+      }
+
+      // Highly precise date filters matching CloudDatabaseView
+      if (datePreset !== 'all' || startDate || endDate) {
+        const orderDate = new Date(order.rawDate || order.date);
+        if (isNaN(orderDate.getTime())) return false;
+
+        const orderTime = orderDate.getTime();
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+        const startOf7DaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+        if (datePreset === 'today') {
+          if (orderTime < startOfToday) return false;
+        } else if (datePreset === 'yesterday') {
+          if (orderTime < startOfYesterday || orderTime >= startOfToday) return false;
+        } else if (datePreset === 'week') {
+          if (orderTime < startOf7DaysAgo) return false;
+        } else if (datePreset === 'month') {
+          if (orderTime < startOfMonth) return false;
+        } else if (datePreset === 'custom') {
+          if (startDate) {
+            const startLimit = new Date(startDate);
+            startLimit.setHours(0, 0, 0, 0);
+            if (orderTime < startLimit.getTime()) return false;
+          }
+          if (endDate) {
+            const endLimit = new Date(endDate);
+            endLimit.setHours(23, 59, 59, 999);
+            if (orderTime > endLimit.getTime()) return false;
+          }
+        }
+      }
+
+      return true;
+    });
+  }, [orders, selectedProvince, statusFilter, selectedProduct, selectedSource, datePreset, startDate, endDate]);
+
+  // Dynamic derivation of Customer Profiles from active/filtered orders history
   const customerProfiles = useMemo(() => {
     const profilesMap: Record<string, any> = {};
 
-    orders.forEach(order => {
+    activeOrders.forEach(order => {
       // Clean phone or name to group together
       const key = order.phone.trim() || order.customerName.trim().toLowerCase();
       
@@ -79,6 +243,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
           totalSpent: 0,
           favoriteProduct: order.product,
           lastOrderDate: order.date,
+          lastOrderRawDate: order.rawDate || order.date,
           statusHistory: [],
           ordersList: []
         };
@@ -88,14 +253,17 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       profile.totalOrders += 1;
       
       // Update last order date if this order is newer
-      if (new Date(order.date) > new Date(profile.lastOrderDate)) {
+      const orderDateObj = parseSafeDate(order.rawDate || order.date);
+      const lastOrderDateObj = parseSafeDate(profile.lastOrderRawDate || profile.lastOrderDate);
+      if (orderDateObj && (!lastOrderDateObj || orderDateObj > lastOrderDateObj)) {
         profile.lastOrderDate = order.date;
+        profile.lastOrderRawDate = order.rawDate || order.date;
         profile.province = order.province; // update to latest known province
       }
 
-      // Sum spent for successful packages (all non-cancelled)
+      // Sum spent for successful packages (all non-cancelled) using overall total_price (fallback to price)
       if (order.status !== 'cancelled') {
-        profile.totalSpent += order.price;
+        profile.totalSpent += (order.total_price !== undefined && order.total_price !== null ? order.total_price : order.price);
       }
 
       profile.statusHistory.push(order.status);
@@ -150,16 +318,25 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         customerSource
       } as CustomerProfile;
     });
-  }, [orders]);
+  }, [activeOrders]);
 
-  // List of all unique provinces/governorates for filtering
+  // List of all unique provinces/governorates for filtering (always derived from all orders to prevent select shrinkage)
   const uniqueProvinces = useMemo(() => {
     const provinces = new Set<string>();
-    customerProfiles.forEach(c => {
-      if (c.province) provinces.add(c.province);
+    orders.forEach(o => {
+      if (o.province) provinces.add(o.province.trim());
     });
     return Array.from(provinces);
-  }, [customerProfiles]);
+  }, [orders]);
+
+  // List of all unique favorite products for filtering (always derived from all orders to prevent select shrinkage)
+  const uniqueProducts = useMemo(() => {
+    const products = new Set<string>();
+    orders.forEach(o => {
+      if (o.product) products.add(o.product.trim());
+    });
+    return Array.from(products);
+  }, [orders]);
 
   // Calculate extreme bounds for dynamic filter indicators
   const maxCustomerSpending = useMemo(() => {
@@ -167,46 +344,70 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     return Math.max(...customerProfiles.map(c => c.totalSpent));
   }, [customerProfiles]);
 
+  // Helper to normalize Arabic strings for robust search matches
+  const normalizeArabic = (text: string): string => {
+    if (!text) return '';
+    return text
+      .trim()
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/[ىي]/g, 'ي')
+      .replace(/[\u064B-\u0652]/g, ''); // Tashkeel (diacritics)
+  };
+
   // Apply filters and sorting to compile matched leads
   const filteredCustomers = useMemo(() => {
-    const filtered = customerProfiles.filter(customer => {
-      // Search matching details
-      const matchesSearch = 
-        customer.name.toLowerCase().includes(search.toLowerCase()) ||
-        customer.phone.includes(search) ||
-        customer.favoriteProduct.toLowerCase().includes(search.toLowerCase());
+    const normalizedQuery = normalizeArabic(search);
 
-      // Province match
-      const matchesProvince = selectedProvince === 'all' || customer.province === selectedProvince;
+    const filtered = customerProfiles.filter(customer => {
+      // Search matching details (Robust Arabic + English normalized search)
+      if (normalizedQuery) {
+        const nameNorm = normalizeArabic(customer.name || '');
+        const phoneNorm = normalizeArabic(customer.phone || '');
+        const productNorm = normalizeArabic(customer.favoriteProduct || '');
+        const provinceNorm = normalizeArabic(customer.province || '');
+        const idNorm = normalizeArabic(customer.id || '');
+        
+        const match = 
+          nameNorm.includes(normalizedQuery) ||
+          phoneNorm.includes(normalizedQuery) ||
+          productNorm.includes(normalizedQuery) ||
+          provinceNorm.includes(normalizedQuery) ||
+          idNorm.includes(normalizedQuery);
+          
+        if (!match) return false;
+      }
 
       // Min spending match
-      const matchesSpent = customer.totalSpent >= minSpent;
+      if (customer.totalSpent < minSpent) return false;
+
+      // Max spending match
+      if (maxSpent !== '' && customer.totalSpent > Number(maxSpent)) return false;
 
       // Min Orders match
-      const matchesMinOrders = customer.totalOrders >= minOrders;
+      if (customer.totalOrders < minOrders) return false;
 
-      // Status history matches
-      const matchesStatus = statusFilter === 'all' || customer.statusHistory.includes(statusFilter as OrderStatus);
-
-      // Traffic Source match
-      const matchesSource = selectedSource === 'all' || customer.customerSource === selectedSource;
+      // Max Orders match
+      if (maxOrders !== '' && customer.totalOrders > Number(maxOrders)) return false;
 
       // Manual Category Tag filter
-      const matchesManualTag = marketingTagFilter === 'all' || customer.marketingTag === marketingTagFilter;
+      if (marketingTagFilter !== 'all' && String(customer.marketingTag || '').trim().toLowerCase() !== marketingTagFilter.trim().toLowerCase()) return false;
 
       // Marketing Audiences presets (tabs)
       let matchesAudience = true;
       if (activeAudience === 'vip') {
-        matchesAudience = customer.marketingTag === 'VIP';
+        matchesAudience = String(customer.marketingTag || '').toLowerCase() === 'vip';
       } else if (activeAudience === 'winback') {
-        matchesAudience = customer.marketingTag === 'Winback' || customer.statusHistory.includes('cancelled');
+        matchesAudience = String(customer.marketingTag || '').toLowerCase() === 'winback' || (customer.statusHistory || []).includes('cancelled' as OrderStatus);
       } else if (activeAudience === 'new_leads') {
-        matchesAudience = customer.marketingTag === 'New' || customer.totalOrders === 1;
+        matchesAudience = String(customer.marketingTag || '').toLowerCase() === 'new' || customer.totalOrders === 1;
       } else if (activeAudience === 'loyal') {
         matchesAudience = customer.totalOrders >= 2 && customer.totalSpent > 1200;
       }
+      if (!matchesAudience) return false;
 
-      return matchesSearch && matchesProvince && matchesSpent && matchesMinOrders && matchesStatus && matchesAudience && matchesSource && matchesManualTag;
+      return true;
     });
 
     // Sort results based on sortOption
@@ -227,11 +428,24 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         return a.name.localeCompare(b.name, isRTL ? 'ar' : 'en');
       }
       if (sortOption === 'date_desc') {
-        return new Date(b.lastOrderDate).getTime() - new Date(a.lastOrderDate).getTime();
+        const dateB = parseSafeDate(b.lastOrderRawDate || b.lastOrderDate)?.getTime() || 0;
+        const dateA = parseSafeDate(a.lastOrderRawDate || a.lastOrderDate)?.getTime() || 0;
+        return dateB - dateA;
       }
       return 0;
     });
-  }, [customerProfiles, search, selectedProvince, minSpent, minOrders, statusFilter, activeAudience, selectedSource, marketingTagFilter, sortOption, isRTL]);
+  }, [customerProfiles, search, minSpent, maxSpent, minOrders, maxOrders, marketingTagFilter, activeAudience, sortOption, isRTL]);
+
+  // Paginated calculations
+  const itemsPerPage = 20;
+  const totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
+  const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages || 1));
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
+  const endIndex = Math.min(startIndex + itemsPerPage, filteredCustomers.length);
+
+  const paginatedCustomers = useMemo(() => {
+    return filteredCustomers.slice(startIndex, endIndex);
+  }, [filteredCustomers, startIndex, endIndex]);
 
   // Handle single customer select toggle
   const toggleSelectCustomer = (id: string) => {
@@ -254,11 +468,24 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     setSearch('');
     setSelectedProvince('all');
     setMinSpent(0);
+    setMaxSpent('');
     setMinOrders(0);
+    setMaxOrders('');
     setStatusFilter('all');
     setActiveAudience('all');
+    setSelectedSource('all');
+    setMarketingTagFilter('all');
+    setSelectedProduct('all');
+    setStartDate('');
+    setEndDate('');
+    setDatePreset('all');
     setSelectedCustomerIds([]);
   };
+
+  // Reset filters automatically on mount (each time section is opened)
+  useEffect(() => {
+    handleResetFilters();
+  }, []);
 
   // Export filtered list to standard CSV format
   const handleExportCSV = () => {
@@ -302,31 +529,194 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     window.print();
   };
 
+  // Clean and parse CSV / pasted spreadsheet cell text dynamically
+  const parseCSVText = (text: string) => {
+    try {
+      setCsvParseError(null);
+      // Split lines, filter empty rows
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length === 0) {
+        throw new Error(isRTL ? "النص المدخل فارغ أو غير صالح" : "The entered text is empty or invalid");
+      }
+
+      // Detect separator: comma, semicolon or tab (Excel paste uses tabs)
+      const firstLine = lines[0];
+      let separator = ',';
+      if (firstLine.includes(';')) {
+        separator = ';';
+      } else if (firstLine.includes('\t')) {
+        separator = '\t';
+      }
+
+      // Safe CSV row split respecting quotes
+      const splitCSVLine = (line: string, sep: string) => {
+        const result: string[] = [];
+        let curVal = '';
+        let inQuotes = false;
+        
+        for (let i = 0; i < line.length; i++) {
+          const char = line[i];
+          if (char === '"') {
+            inQuotes = !inQuotes;
+          } else if (char === sep && !inQuotes) {
+            result.push(curVal.trim());
+            curVal = '';
+          } else {
+            curVal += char;
+          }
+        }
+        result.push(curVal.trim());
+        return result.map(v => v.replace(/^"|"$/g, '').trim());
+      };
+
+      const parsedRows = lines.map(line => splitCSVLine(line, separator));
+      if (parsedRows.length === 0) {
+        throw new Error(isRTL ? "تنسيق البيانات غير صحيح" : "Malformed CSV content");
+      }
+
+      const headerRow = parsedRows[0];
+      let nameIdx = -1;
+      let phoneIdx = -1;
+
+      // Smart column matching keywords mapping both languages
+      const nameKeywords = ['name', 'اسم', 'الاسم', 'عميل', 'زبون', 'client', 'customer', 'full name', 'كامل'];
+      const phoneKeywords = ['phone', 'mobile', 'tel', 'whatsapp', 'رقم', 'هاتف', 'موبايل', 'جوال', 'تليفون', 'واتساب', 'واتس', 'number'];
+
+      headerRow.forEach((col, idx) => {
+        const cleanCol = col.toLowerCase();
+        if (nameIdx === -1 && nameKeywords.some(kw => cleanCol.includes(kw))) {
+          nameIdx = idx;
+        }
+        if (phoneIdx === -1 && phoneKeywords.some(kw => cleanCol.includes(kw))) {
+          phoneIdx = idx;
+        }
+      });
+
+      let startRow = 0;
+      // If we could not find explicit headers, check if first row contains a phone number (i.e. first row is already payload)
+      if (nameIdx === -1 || phoneIdx === -1) {
+        const sampleRow = parsedRows[0];
+        // Look for cells composed primarily of phone characters
+        const guessedPhoneIdx = sampleRow.findIndex(cell => /^[0-9+-\s]{8,20}$/.test(cell.replace(/\s/g, '')));
+        if (guessedPhoneIdx !== -1) {
+          phoneIdx = guessedPhoneIdx;
+          nameIdx = guessedPhoneIdx === 0 ? 1 : 0;
+          startRow = 0; // Starts from line 0
+        } else {
+          nameIdx = 0;
+          phoneIdx = 1;
+          startRow = 1; // Treat line 0 as header anyway
+        }
+      } else {
+        startRow = 1; // Real CSV headers identified, skip first row
+      }
+
+      const list: { name: string; phone: string }[] = [];
+      const seenPhones = new Set<string>();
+
+      for (let i = startRow; i < parsedRows.length; i++) {
+        const row = parsedRows[i];
+        if (row.length === 0) continue;
+
+        let name = (row[nameIdx] || '').trim();
+        let phone = (row[phoneIdx] || '').trim();
+
+        // Strip non-digit, non-plus characters to normalize search phone numbers
+        const cleanPhone = phone.replace(/[^\d+]/g, '');
+
+        if (cleanPhone) {
+          if (!name) {
+            name = (isRTL ? "عميل خارجي" : "External Contact") + " " + (list.length + 1);
+          }
+          if (!seenPhones.has(cleanPhone)) {
+            list.push({ name, phone: cleanPhone });
+            seenPhones.add(cleanPhone);
+          }
+        }
+      }
+
+      if (list.length === 0) {
+        throw new Error(isRTL 
+          ? "لم يتم العثور على أرقام هواتف صالحة! تأكد من كتابة الأرقام بشكل صحيح." 
+          : "No valid phone numbers parsed. Inspect your layout cells."
+        );
+      }
+
+      setExternalCustomers(list);
+      setCsvParseError(null);
+    } catch (err: any) {
+      console.error(err);
+      setCsvParseError(err.message || String(err));
+    }
+  };
+
+  // Import file triggered
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setExternalFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      if (text) {
+        parseCSVText(text);
+      }
+    };
+    reader.onerror = () => {
+      setCsvParseError(isRTL ? "خلل أثناء قراءة الملف" : "Failed to read file.");
+    };
+    reader.readAsText(file);
+  };
+
+  // Manual copy-paste trigger
+  const handleManualPasteParse = () => {
+    if (!manualRawText.trim()) return;
+    parseCSVText(manualRawText);
+  };
+
   // Execute an instant bulk SMS/WhatsApp campaign by sending target customers to n8n webhook
   const handleLaunchCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedCustomerIds.length === 0 || !campaignMessage.trim()) return;
+    
+    const isTargetEmpty = isExternalCampaignMode 
+      ? externalCustomers.length === 0 
+      : filteredCustomers.length === 0;
+
+    if (isTargetEmpty || !campaignMessage.trim()) return;
 
     setIsSendingCampaign(true);
     setCampaignError(null);
     setCampaignSuccess(false);
 
-    const selectedCustomers = customerProfiles.filter(c => selectedCustomerIds.includes(c.id));
     const payload = {
       message: campaignMessage,
       timestamp: new Date().toISOString(),
-      recipientCount: selectedCustomers.length,
-      recipients: selectedCustomers.map(c => ({
-        id: c.id,
-        name: c.name,
-        phone: c.phone,
-        province: c.province,
-        totalOrders: c.totalOrders,
-        totalSpent: c.totalSpent,
-        favoriteProduct: c.favoriteProduct,
-        lastOrderDate: c.lastOrderDate,
-        marketingTag: c.marketingTag
-      }))
+      recipientCount: isExternalCampaignMode ? externalCustomers.length : filteredCustomers.length,
+      isExternalCampaign: isExternalCampaignMode,
+      recipients: isExternalCampaignMode
+        ? externalCustomers.map((c, idx) => ({
+            id: `ext-${idx}-${c.phone}`,
+            name: c.name,
+            phone: c.phone,
+            province: isRTL ? 'خارجي' : 'External',
+            totalOrders: 0,
+            totalSpent: 0,
+            favoriteProduct: '',
+            lastOrderDate: new Date().toISOString().slice(0, 10),
+            marketingTag: 'External'
+          }))
+        : filteredCustomers.map(c => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+            province: c.province,
+            totalOrders: c.totalOrders,
+            totalSpent: c.totalSpent,
+            favoriteProduct: c.favoriteProduct,
+            lastOrderDate: c.lastOrderDate,
+            marketingTag: c.marketingTag
+          }))
     };
 
     const targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
@@ -406,13 +796,13 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         id: `campaign-log-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         timestamp: new Date().toLocaleTimeString(),
         orderId: 'MARKETING_CAMPAIGN',
-        product: `${selectedCustomers.length} ${isRTL ? 'عملاء' : 'recipients'}${usedFallback ? ' (GET Fallback)' : ''}`,
+        product: `${isExternalCampaignMode ? externalCustomers.length : filteredCustomers.length} ${isRTL ? 'عملاء (خارجي)' : 'recipients (external)'}${usedFallback ? ' (GET Fallback)' : ''}`,
         status: response.ok ? `CAMPAIGN_SENT_${finalActiveMethod}` : `CAMPAIGN_FAILED_${finalActiveMethod}`,
         payload: JSON.stringify({
           method: finalActiveMethod,
           targetUrl: targetWebhook,
           usedFallback,
-          recipientsCount: selectedCustomers.length,
+          recipientsCount: isExternalCampaignMode ? externalCustomers.length : filteredCustomers.length,
           httpStatus: response.status,
           success: response.ok,
           sentData: payload,
@@ -756,26 +1146,34 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       {/* Primary Analytics, Filtering controls Panel */}
       <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-indigo-100/80 dark:border-[#1e293b]/50 text-start">
         
-        {/* Row 1: Search & Governorate & Status & Action buttons */}
+        {/* Row 1: Search & Governorate & Status & Product dropdown */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-4">
           {/* Search box */}
           <div className="relative">
-            <span className={`absolute top-1/2 -translate-y-1/2 text-indigo-500 dark:text-indigo-400 ${isRTL ? 'right-4' : 'left-4'}`}>
-              <Search className="h-4.5 w-4.5" />
-            </span>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={UI.search}
-              className={`w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-slate-100/50 py-3.5 text-xs text-gray-800 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white placeholder-gray-400/90 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-300
-                ${isRTL ? 'pl-4 pr-11' : 'pr-4 pl-11'}
-              `}
-            />
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1.5 block">
+              🔎 {isRTL ? "البحث العام" : "Search Query"}
+            </label>
+            <div className="relative">
+              <span className={`absolute top-1/2 -translate-y-1/2 text-indigo-500 dark:text-indigo-400 ${isRTL ? 'right-4' : 'left-4'}`}>
+                <Search className="h-4.5 w-4.5" />
+              </span>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={UI.search}
+                className={`w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-slate-100/50 py-3.5 text-xs text-gray-800 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white placeholder-gray-400/90 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-300
+                  ${isRTL ? 'pl-4 pr-11' : 'pr-4 pl-11'}
+                `}
+              />
+            </div>
           </div>
 
           {/* Governorate Dropdown */}
           <div className="flex flex-col gap-1.5 justify-center">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1.5 block">
+              📍 {isRTL ? "تصفية بالمحافظة" : "Filter by Province/Gov"}
+            </label>
             <select
               value={selectedProvince}
               onChange={(e) => setSelectedProvince(e.target.value)}
@@ -790,6 +1188,9 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
           {/* Status check filter */}
           <div className="flex flex-col gap-1.5 justify-center">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1.5 block">
+              📊 {isRTL ? "حالة الشحنات" : "Order Status"}
+            </label>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -804,33 +1205,29 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             </select>
           </div>
 
-          {/* Core Command Buttons - Print Preview & Export */}
-          <div className="flex items-center gap-3.5">
-            <button
-              onClick={handleExportCSV}
-              disabled={filteredCustomers.length === 0}
-              className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-gray-900 to-indigo-950 hover:from-indigo-650 hover:to-indigo-700 px-3.5 py-3.5 font-sans text-xs font-bold text-white shadow-md shadow-indigo-900/10 transition-all duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95"
+          {/* Favorite product filter */}
+          <div className="flex flex-col gap-1.5 justify-center">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1.5 block">
+              🛍️ {isRTL ? "المنتج المفضل للعميل" : "Filter by Favorite Product"}
+            </label>
+            <select
+              value={selectedProduct}
+              onChange={(e) => setSelectedProduct(e.target.value)}
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] hover:bg-[#eaf0fe] px-4 py-3.5 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-950 focus:ring-4 focus:ring-indigo-500/10 shadow-xs hover:border-indigo-350 cursor-pointer"
             >
-              <Download className="h-4 w-4" />
-              <span>{isRTL ? 'Excel / CSV' : 'Export CSV'}</span>
-            </button>
-
-            <button
-              onClick={() => setIsPreviewModalOpen(true)}
-              disabled={filteredCustomers.length === 0}
-              className="flex-1 flex items-center justify-center gap-2 rounded-2xl border border-indigo-100 bg-white hover:bg-indigo-50/40 px-3.5 py-3.5 font-sans text-xs font-bold text-gray-700 transition-all duration-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-gray-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95 animate-pulse"
-            >
-              <FileText className="h-4 w-4 text-emerald-500" />
-              <span>{isRTL ? 'معاينة وطباعة' : 'Preview & Print'}</span>
-            </button>
+              <option value="all">🛍️ {isRTL ? "كافة المنتجات" : "All Products"}</option>
+              {uniqueProducts.map(prod => (
+                <option key={prod} value={prod}>{prod}</option>
+              ))}
+            </select>
           </div>
         </div>
 
-        {/* Row 1b: Additional dynamic filters (Traffic channels, marketing override tags, sorting configs) */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3 mt-4 pt-4 border-t border-indigo-100/40 dark:border-zinc-800/35">
+        {/* Row 1b: Additional dynamic filters (Traffic channels, marketing override tags, sorting configs, action buttons) */}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-4 mt-5 pt-4 border-t border-indigo-100/40 dark:border-zinc-800/35">
           {/* Traffic Source selector */}
           <div className="flex flex-col gap-1.5 justify-center">
-            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1 block">
               📣 {isRTL ? "قناة تسويق واستقطاب العميل" : "Customer Acquisition Channel"}
             </label>
             <select
@@ -849,7 +1246,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
           {/* Marketing Tag overrides */}
           <div className="flex flex-col gap-1.5 justify-center">
-            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1 block">
               🏷️ {isRTL ? "تصنيف وتقييم العميل" : "Client Classification Tag"}
             </label>
             <select
@@ -868,7 +1265,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
           {/* Sorting Option */}
           <div className="flex flex-col gap-1.5 justify-center">
-            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1 block">
               🔀 {isRTL ? "خيارات فرز وترتيب القائمة" : "Sorting Option parameters"}
             </label>
             <select
@@ -884,60 +1281,283 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
               <option value="date_desc">📅 {isRTL ? "تاريخ آخر تفاعل" : "Last Activity Date"}</option>
             </select>
           </div>
+
+          {/* Action buttons */}
+          <div className="flex items-end gap-3 pb-0.5">
+            <button
+              onClick={handleExportCSV}
+              disabled={filteredCustomers.length === 0}
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-gray-900 to-indigo-950 hover:from-indigo-650 hover:to-indigo-700 px-3 py-3.5 font-sans text-xs font-bold text-white shadow-md shadow-indigo-900/10 transition-all duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95"
+            >
+              <Download className="h-4 w-4" />
+              <span>{isRTL ? 'تصدير Excel' : 'Excel / CSV'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPreviewModalOpen(true)}
+              disabled={filteredCustomers.length === 0}
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl border border-indigo-100 bg-white hover:bg-indigo-50/40 px-3 py-3.5 font-sans text-xs font-bold text-gray-700 transition-all duration-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-gray-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95 animate-pulse"
+            >
+              <FileText className="h-4 w-4 text-emerald-500" />
+              <span>{isRTL ? 'معاينة وطباعة' : 'Preview & Print'}</span>
+            </button>
+          </div>
         </div>
 
-        {/* Row 2: Sliders for minimum orders and total spendings */}
+        {/* Row 2b: Advanced Date Range Filter */}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-4 mt-5 pt-4 border-t border-indigo-100/40 dark:border-zinc-800/35">
+          {/* Quick Date Presets */}
+          <div className="flex flex-col gap-1.5 justify-center md:col-span-2">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1 block">
+              📅 {isRTL ? "تصفية سريعة بالتاريخ لآخر طلب" : "Last Interaction Date Quick filter"}
+            </label>
+            <div className="grid grid-cols-5 gap-1.5">
+              {[
+                { value: 'all', label: isRTL ? 'الكل' : 'All' },
+                { value: 'today', label: isRTL ? 'اليوم' : 'Today' },
+                { value: 'yesterday', label: isRTL ? 'أمس' : 'Yesterday' },
+                { value: 'week', label: isRTL ? 'آخر أسبوع' : '7 Days' },
+                { value: 'month', label: isRTL ? 'آخر شهر' : '30 Days' },
+              ].map(preset => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => {
+                    setDatePreset(preset.value);
+                    if (preset.value !== 'custom') {
+                      setStartDate('');
+                      setEndDate('');
+                    }
+                  }}
+                  className={`py-2 px-1 rounded-xl text-[10px] font-extrabold transition-all duration-150 cursor-pointer border
+                    ${datePreset === preset.value
+                      ? 'bg-indigo-600 text-white border-transparent shadow-xs'
+                      : 'bg-[#f3f6ff] text-zinc-700 dark:bg-zinc-900 dark:text-zinc-350 border-indigo-105/60 dark:border-zinc-805 hover:bg-indigo-50/50'}`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Custom Date Inputs */}
+          <div className="flex flex-col gap-1.5 justify-center">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1 block">
+              📅 {isRTL ? "من تاريخ" : "Start Date"}
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setDatePreset('custom');
+              }}
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] px-4 py-3 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5 justify-center">
+            <label className="font-sans text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest leading-none mb-1 block">
+              📅 {isRTL ? "إلى تاريخ" : "End Date"}
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setDatePreset('custom');
+              }}
+              className="w-full rounded-2xl border border-indigo-200/90 bg-[#f3f6ff] px-4 py-3 font-sans text-xs font-semibold text-gray-700 outline-none transition-all duration-300 dark:border-zinc-850 dark:bg-zinc-900/95 dark:text-white"
+            />
+          </div>
+        </div>
+
+        {/* Row 2: Range Sliders + Direct Numeric Inputs for Spending and Orders */}
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 mt-6 pt-5 border-t border-indigo-100/40 dark:border-zinc-800/35">
           
-          {/* Minimum Spending volume slider */}
-          <div className="space-y-3.5 p-5 rounded-3xl bg-black/[0.07] dark:bg-black/40 border border-gray-200/80 dark:border-zinc-800/65 shadow-inner hover:shadow-md transition-all duration-300">
-            <div className="flex items-center justify-between text-xs">
+          {/* Spending Volume Range Slider and explicit Inputs */}
+          <div className="space-y-3.5 p-5 rounded-3xl bg-black/[0.04] dark:bg-black/30 border border-gray-100 dark:border-zinc-800 shadow-inner">
+            <div className="flex items-center justify-between text-xs pb-1 border-b border-gray-100/50 dark:border-zinc-800/40">
               <span className="font-sans font-bold text-gray-700 dark:text-gray-300">
-                ⭐ {UI.minSpentLabel}:
+                💰 {isRTL ? "مجموع المشتريات والإنفاق الكاش" : "Total Customer Spend Range Filter"}
               </span>
-              <span className="font-mono font-black text-amber-800 dark:text-amber-300 bg-white/90 dark:bg-black/60 px-3.5 py-1.5 rounded-2xl shadow-xs border border-amber-200/50 dark:border-indigo-805/50 flex items-center gap-1.5 font-bold">
-                {minSpent} {isRTL ? 'ج.م' : 'EGP'}
+              <button
+                type="button"
+                onClick={() => { setMinSpent(0); setMaxSpent(''); }}
+                className="text-[10px] text-indigo-600 hover:underline cursor-pointer font-bold"
+              >
+                {isRTL ? "تصفير النطاق" : "Clear range"}
+              </button>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-3.5">
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-gray-500 block">
+                  {isRTL ? "الحد الأدنى (ج.م)" : "Min Spent (EGP)"}
+                </label>
+                <input
+                  type="number"
+                  placeholder="0"
+                  value={minSpent || ''}
+                  onChange={(e) => setMinSpent(e.target.value === '' ? 0 : Number(e.target.value))}
+                  className="w-full rounded-xl border border-indigo-105 bg-white px-3.5 py-2 font-mono text-xs font-semibold text-gray-700 dark:bg-zinc-950 dark:border-zinc-800 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-gray-500 block">
+                  {isRTL ? "الحد الأقصى (ج.م)" : "Max Spent (EGP)"}
+                </label>
+                <input
+                  type="number"
+                  placeholder={maxCustomerSpending.toString()}
+                  value={maxSpent}
+                  onChange={(e) => setMaxSpent(e.target.value === '' ? '' : Number(e.target.value))}
+                  className="w-full rounded-xl border border-indigo-105 bg-white px-3.5 py-2 font-mono text-xs font-semibold text-gray-700 dark:bg-zinc-950 dark:border-zinc-800 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 pt-1">
+              <input
+                type="range"
+                min="0"
+                max={maxCustomerSpending}
+                step="50"
+                value={minSpent}
+                onChange={(e) => setMinSpent(Number(e.target.value))}
+                className="w-full h-1.5 bg-gray-300/60 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-650"
+              />
+              <span className="text-[9px] font-bold text-gray-400 block text-center">
+                {isRTL ? `شريط الفلترة للأدنى: ${minSpent} ج.م` : `Slider Min Volume: ${minSpent} EGP`}
               </span>
             </div>
-            <input
-              type="range"
-              min="0"
-              max={maxCustomerSpending}
-              step="50"
-              value={minSpent}
-              onChange={(e) => setMinSpent(Number(e.target.value))}
-              className="w-full h-1.5 bg-gray-300/60 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-500 focus:outline-none"
-            />
           </div>
 
-          {/* Minimum overall orders slider */}
-          <div className="space-y-3.5 p-5 rounded-3xl bg-black/[0.07] dark:bg-black/40 border border-gray-200/80 dark:border-zinc-800/65 shadow-inner hover:shadow-md transition-all duration-300">
-            <div className="flex items-center justify-between text-xs">
+          {/* Orders count range slider + inputs */}
+          <div className="space-y-3.5 p-5 rounded-3xl bg-black/[0.04] dark:bg-black/30 border border-gray-100 dark:border-zinc-800 shadow-inner">
+            <div className="flex items-center justify-between text-xs pb-1 border-b border-gray-100/50 dark:border-zinc-800/40">
               <span className="font-sans font-bold text-gray-700 dark:text-gray-300">
-                📦 {UI.minOrdersLabel}:
+                📦 {isRTL ? "عدد الطلبيات الإجمالي للعميل" : "Orders Count Range Filter"}
               </span>
-              <span className="font-mono font-black text-indigo-800 dark:text-indigo-300 bg-white/90 dark:bg-black/60 px-3.5 py-1.5 rounded-2xl shadow-xs border border-violet-200/50 dark:border-indigo-805/50 flex items-center gap-1.5 font-bold">
-                {minOrders} {isRTL ? 'طلبات' : 'Orders'}
+              <button
+                type="button"
+                onClick={() => { setMinOrders(0); setMaxOrders(''); }}
+                className="text-[10px] text-indigo-600 hover:underline cursor-pointer font-bold"
+              >
+                {isRTL ? "تصفير النطاق" : "Clear range"}
+              </button>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-3.5">
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-gray-500 block">
+                  {isRTL ? "أقل عدد طلبات" : "Min Orders"}
+                </label>
+                <input
+                  type="number"
+                  placeholder="0"
+                  value={minOrders || ''}
+                  onChange={(e) => setMinOrders(e.target.value === '' ? 0 : Number(e.target.value))}
+                  className="w-full rounded-xl border border-indigo-105 bg-white px-3.5 py-2 font-mono text-xs font-semibold text-gray-700 dark:bg-zinc-950 dark:border-zinc-800 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-gray-500 block">
+                  {isRTL ? "أقصى عدد طلبات" : "Max Orders"}
+                </label>
+                <input
+                  type="number"
+                  placeholder="20"
+                  value={maxOrders}
+                  onChange={(e) => setMaxOrders(e.target.value === '' ? '' : Number(e.target.value))}
+                  className="w-full rounded-xl border border-indigo-105 bg-white px-3.5 py-2 font-mono text-xs font-semibold text-gray-700 dark:bg-zinc-950 dark:border-zinc-800 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 pt-1">
+              <input
+                type="range"
+                min="0"
+                max="12"
+                step="1"
+                value={minOrders}
+                onChange={(e) => setMinOrders(Number(e.target.value))}
+                className="w-full h-1.5 bg-gray-300/60 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-650"
+              />
+              <span className="text-[9px] font-bold text-gray-400 block text-center">
+                {isRTL ? `شريط الفلترة للأدنى: ${minOrders} طلبات` : `Slider Min Orders: ${minOrders}`}
               </span>
             </div>
-            <input
-              type="range"
-              min="0"
-              max="10"
-              step="1"
-              value={minOrders}
-              onChange={(e) => setMinOrders(Number(e.target.value))}
-              className="w-full h-1.5 bg-gray-300/60 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-600 focus:outline-none"
-            />
           </div>
         </div>
 
-        {/* Dynamic Reset Indicator when filtered */}
-        {(search || selectedProvince !== 'all' || minSpent > 0 || minOrders > 0 || statusFilter !== 'all' || activeAudience !== 'all') && (
-          <div className="flex justify-end mt-4">
+        {/* Dynamic Active Filters Tag list */}
+        {(search || selectedProvince !== 'all' || minSpent > 0 || maxSpent !== '' || minOrders > 0 || maxOrders !== '' || statusFilter !== 'all' || activeAudience !== 'all' || selectedSource !== 'all' || marketingTagFilter !== 'all' || selectedProduct !== 'all' || datePreset !== 'all' || startDate || endDate) && (
+          <div className="flex flex-wrap items-center justify-between gap-4 mt-5 p-4 rounded-2xl bg-indigo-50/55 dark:bg-zinc-950 border border-indigo-100/50 dark:border-zinc-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">
+                🎯 {isRTL ? "الفلاتر النشطة حالياً:" : "Active Filters:"}
+              </span>
+              
+              {search && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "بحث" : "Search"}: {search}
+                </span>
+              )}
+              {selectedProvince !== 'all' && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "المحافظة" : "Province"}: {selectedProvince}
+                </span>
+              )}
+              {statusFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "الحالة" : "Status"}: {statusFilter}
+                </span>
+              )}
+              {selectedProduct !== 'all' && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "المنتج" : "Product"}: {selectedProduct}
+                </span>
+              )}
+              {selectedSource !== 'all' && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "المصدر" : "Source"}: {selectedSource}
+                </span>
+              )}
+              {marketingTagFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "الفئة" : "Classification"}: {marketingTagFilter}
+                </span>
+              )}
+              {(minSpent > 0 || maxSpent !== '') && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "إنفاق" : "Spent"}: {minSpent} ج.م → {maxSpent || 'MAX'}
+                </span>
+              )}
+              {(minOrders > 0 || maxOrders !== '') && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "طلبات" : "Orders"}: {minOrders} → {maxOrders || 'MAX'}
+                </span>
+              )}
+              {datePreset !== 'all' && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "معدل التاريخ" : "Datepreset"}: {datePreset}
+                </span>
+              )}
+              {(startDate || endDate) && (
+                <span className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 border border-indigo-200/50 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-gray-700 dark:text-zinc-300 shadow-xs">
+                  {isRTL ? "بين تاريخي" : "Date period"}: {startDate || '*'} ⇄ {endDate || '*'}
+                </span>
+              )}
+            </div>
+
             <button
               onClick={handleResetFilters}
-              className="flex items-center gap-1.5 font-sans text-xs font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 cursor-pointer"
+              className="flex items-center gap-1.5 font-sans text-xs font-bold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
               <span>{UI.reset}</span>
@@ -952,13 +1572,8 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
           <table className="w-full border-collapse text-start text-sm">
             <thead>
               <tr className="border-b border-indigo-100 bg-indigo-100/40 text-xs font-bold text-gray-700 dark:border-zinc-800/80 dark:bg-zinc-900/80 dark:text-zinc-300 uppercase tracking-wider">
-                <th className="px-5 py-4 w-12 text-center">
-                  <input
-                    type="checkbox"
-                    checked={filteredCustomers.length > 0 && selectedCustomerIds.length === filteredCustomers.length}
-                    onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded-lg accent-indigo-600 cursor-pointer"
-                  />
+                <th className="px-5 py-4 w-14 text-center">
+                  {isRTL ? "الفاتورة" : "Invoice"}
                 </th>
                 <th className="px-5 py-4 font-sans font-bold">{UI.tableName}</th>
                 <th className="px-5 py-4 font-sans font-bold">{UI.tablePhone}</th>
@@ -972,8 +1587,8 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800/40">
               <AnimatePresence>
-                {filteredCustomers.length > 0 ? (
-                  filteredCustomers.map((customer, index) => {
+                {paginatedCustomers.length > 0 ? (
+                  paginatedCustomers.map((customer, index) => {
                     // Styles based on segment
                     let badgeStyles = 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300';
                     if (customer.marketingTag === 'VIP') {
@@ -992,14 +1607,32 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
                         key={customer.id}
                         className="hover:bg-gray-50/[0.4] dark:hover:bg-zinc-900/30 transition-colors duration-150 group"
                       >
-                        {/* Selector check */}
-                        <td className="px-5 py-4.5 text-center">
-                          <input
-                            type="checkbox"
-                            checked={selectedCustomerIds.includes(customer.id)}
-                            onChange={() => toggleSelectCustomer(customer.id)}
-                            className="h-4 w-4 rounded-lg accent-indigo-600 cursor-pointer"
-                          />
+                        {/* Shipping invoice print trigger */}
+                        <td className="px-5 py-4.5 text-center font-sans">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // Retrieve latest order or create representative invoice values from customer logs
+                              const latestOrder = customer.ordersList && customer.ordersList.length > 0 
+                                ? customer.ordersList[0] 
+                                : {
+                                    id: `CST-${customer.phone.slice(-6)}`,
+                                    customerName: customer.name,
+                                    phone: customer.phone,
+                                    province: customer.province,
+                                    product: customer.favoriteProduct,
+                                    price: customer.totalSpent,
+                                    status: 'confirmed' as const,
+                                    date: customer.lastOrderDate,
+                                  };
+                              setSelectedInvoiceOrder(latestOrder);
+                              setIsInvoiceOpen(true);
+                            }}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 dark:text-indigo-400 transition-colors cursor-pointer"
+                            title={isRTL ? "عرض وطباعة بوليصة الشحن" : "View & Print Shipping Invoice"}
+                          >
+                            <Printer className="h-4 w-4" />
+                          </button>
                         </td>
 
                         {/* Complete name card */}
@@ -1086,43 +1719,333 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             </tbody>
           </table>
         </div>
+        
+        {/* Pagination Bar */}
+        {totalPages > 1 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 bg-slate-50/50 dark:bg-zinc-950/20 border-t border-indigo-100 dark:border-zinc-800/50">
+            {/* Page Info text */}
+            <div className="text-xs font-bold text-gray-500 dark:text-zinc-400">
+              {isRTL ? (
+                <span>
+                  عرض <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> إلى <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{endIndex}</strong> من أصل <strong className="font-extrabold text-[#0c0f17] dark:text-white">{filteredCustomers.length}</strong> عميل
+                </span>
+              ) : (
+                <span>
+                  Showing <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> to <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{endIndex}</strong> of <strong className="font-extrabold text-[#0c0f17] dark:text-white">{filteredCustomers.length}</strong> customers
+                </span>
+              )}
+            </div>
+
+            {/* Pagination buttons */}
+            <div className="flex items-center gap-1.5" dir="ltr">
+              {/* First Page */}
+              <button
+                type="button"
+                onClick={() => setCurrentPage(1)}
+                disabled={safeCurrentPage === 1}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                title={isRTL ? "الصفحة الأولى" : "First Page"}
+              >
+                <ChevronsLeft className="h-4 w-4" />
+              </button>
+
+              {/* Prev Page */}
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={safeCurrentPage === 1}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                title={isRTL ? "الصفحة السابقة" : "Previous Page"}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              {/* Page Numbers Block */}
+              {(() => {
+                const pages: (number | string)[] = [];
+                if (totalPages <= 5) {
+                  for (let i = 1; i <= totalPages; i++) pages.push(i);
+                } else {
+                  pages.push(1);
+                  const start = Math.max(2, safeCurrentPage - 1);
+                  const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+                  
+                  if (start > 2) {
+                    pages.push('...');
+                  }
+                  for (let i = start; i <= end; i++) {
+                    pages.push(i);
+                  }
+                  if (end < totalPages - 1) {
+                    pages.push('...');
+                  }
+                  pages.push(totalPages);
+                }
+
+                return pages.map((page, idx) => {
+                  if (typeof page === 'string') {
+                    return (
+                      <span key={`ell-${idx}`} className="px-1 text-xs text-gray-400 select-none">
+                        ...
+                      </span>
+                    );
+                  }
+                  const isCurrent = page === safeCurrentPage;
+                  return (
+                    <button
+                      key={`page-${page}`}
+                      type="button"
+                      onClick={() => setCurrentPage(page as number)}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
+                        ${isCurrent 
+                          ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
+                          : 'border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 hover:border-indigo-200'
+                        }`}
+                    >
+                      {page}
+                    </button>
+                  );
+                });
+              })()}
+
+              {/* Next Page */}
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                disabled={safeCurrentPage === totalPages}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                title={isRTL ? "الصفحة التالية" : "Next Page"}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+
+              {/* Last Page */}
+              <button
+                type="button"
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={safeCurrentPage === totalPages}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                title={isRTL ? "الصفحة الأخيرة" : "Last Page"}
+              >
+                <ChevronsRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Target Campaign Messaging Panel (Leverages Selected Customer Data) */}
-      <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-[#b2eae0]/80 dark:border-[#1e293b]/50 text-start">
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 shrink-0">
-            <Sparkle className="h-5 w-5 animate-spin" style={{ animationDuration: '6s' }} />
+      {/* Target Campaign Messaging Panel (Leverages Selected Customer Data OR Imported Spreadsheet files) */}
+      <div id="marketing-campaign-panel" className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-[#b2eae0]/80 dark:border-[#1e293b]/50 text-start">
+        
+        {/* Dynamic Header */}
+        <div className="flex items-start justify-between flex-wrap gap-4 mb-5 pb-4 border-b border-gray-100 dark:border-zinc-800/60">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 shrink-0">
+              <Sparkle className="h-5 w-5 animate-spin" style={{ animationDuration: '6s' }} />
+            </div>
+            <div className="space-y-1">
+              <h4 className="font-sans text-xs font-extrabold text-[#0c0f17] dark:text-white uppercase tracking-wider">
+                {isRTL ? "لوحة ترويج وإرسال الحملات الإعلانية الذكية" : "Smart Ad Campaign Dispatch Console"}
+              </h4>
+              <p className="font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                {isExternalCampaignMode 
+                  ? (isRTL ? "استهدف قائمة خارجية مستوردة من شيت إكسل/CSV فقط ولا يتم تخزينهم بنظامك." : "Target custom lead sheets imported from external Excel files without catalog overhead.")
+                  : (isRTL ? `سيتم استهداف عملاء الفلترة الحالية: ${filteredCustomers.length} عميل` : `Your message targets selected system profiles: ${filteredCustomers.length} customer(s).`)
+                }
+              </p>
+            </div>
           </div>
-          <div className="space-y-1.5 flex-1">
-            <h4 className="font-sans text-xs font-extrabold text-[#0c0f17] dark:text-white uppercase tracking-wider">
-              {UI.campaignTitle}
-            </h4>
-            <p className="font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
-              {UI.campaignTargetDesc} <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{selectedCustomerIds.length}</span> {UI.customersLabel}
-            </p>
+
+          <div className="flex bg-gray-100 dark:bg-zinc-90030 p-1 rounded-2xl border border-gray-200/50 dark:border-zinc-800/40">
+            <button
+              type="button"
+              onClick={() => setIsExternalCampaignMode(false)}
+              className={`px-4.5 py-2 rounded-xl font-sans text-xs font-bold transition-all duration-250 cursor-pointer ${
+                !isExternalCampaignMode
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 hover:dark:text-white'
+              }`}
+            >
+              🎯 {isRTL ? "عملاء النظام" : "System Leads"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsExternalCampaignMode(true)}
+              className={`px-4.5 py-2 rounded-xl font-sans text-xs font-bold transition-all duration-250 cursor-pointer ${
+                isExternalCampaignMode
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 hover:dark:text-white'
+              }`}
+            >
+              📂 {isRTL ? "استيراد إكسل خارجي" : "Import Excel / CSV"}
+            </button>
           </div>
         </div>
 
-        <form onSubmit={handleLaunchCampaign} className="mt-5 space-y-4">
-          <textarea
-            value={campaignMessage}
-            onChange={(e) => setCampaignMessage(e.target.value)}
-            placeholder={UI.campaignFieldPlaceholder}
-            className="w-full min-h-[80px] rounded-2xl border border-gray-200/80 bg-white/85 p-4 font-sans text-xs text-gray-800 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white placeholder-gray-400 focus:border-indigo-500"
-          />
+        {/* External campaign file parsing widgets */}
+        {isExternalCampaignMode && (
+          <div className="mb-5 space-y-4 p-4.5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-150/40 dark:border-indigo-900/40">
+            <div className="flex items-center justify-between">
+              <h5 className="font-sans text-xs font-extrabold text-indigo-950 dark:text-indigo-200">
+                {isRTL ? "🛠️ استيراد وإعداد ملف الحملة الخارجية:" : "🛠️ Prepare Campaign Target File:"}
+              </h5>
+              
+              <button
+                type="button"
+                onClick={() => setManualInputActive(!manualInputActive)}
+                className="font-sans text-[11px] font-bold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 cursor-pointer"
+              >
+                {manualInputActive 
+                  ? (isRTL ? "⬅️ العودة لرفع ملف" : "⬅️ Back to Upload")
+                  : (isRTL ? "📋 لصق خلايا إكسل يدوياً" : "📋 Paste Excel Rows Manually")
+                }
+              </button>
+            </div>
 
+            {manualInputActive ? (
+              <div className="space-y-3">
+                <p className="font-sans text-[11px] text-gray-500 leading-relaxed">
+                  {isRTL 
+                    ? "انسخ خلايا عمودي (الاسم، الجوال) من إكسل والصقها أدناه مباشرة. سيقوم النظام باستخراج الأرقام بذكاء:" 
+                    : "Copy name & phone columns from Excel or sheets and paste them directly. Rows will be scanned instantly:"}
+                </p>
+                <textarea
+                  value={manualRawText}
+                  onChange={(e) => setManualRawText(e.target.value)}
+                  placeholder={isRTL ? "أحمد\t01011112222\nمحمد\t01222223333" : "Ahmed\t01011112222\nMohamed\t01222223333"}
+                  className="w-full min-h-[90px] rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-white dark:bg-gray-900/60 p-3 font-mono text-[11px] text-gray-800 dark:text-white outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleManualPasteParse}
+                  disabled={!manualRawText.trim()}
+                  className="w-full text-center rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-55 font-sans text-xs font-bold text-white py-2 cursor-pointer transition-all duration-150"
+                >
+                  ⚙️ {isRTL ? "تنفيذ وتحليل القائمة المدخلة" : "Execute & Parse Copied List"}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Drag n drop File input button */}
+                <div className="flex flex-col items-center justify-center border-2 border-dashed border-indigo-200 dark:border-indigo-900/50 rounded-2xl bg-white dark:bg-gray-900/30 p-5 text-center transition hover:border-indigo-400 duration-200">
+                  <Download className="h-7 w-7 text-indigo-500 mb-2 animate-bounce" />
+                  <span className="font-sans text-xs font-bold text-gray-700 dark:text-gray-300">
+                    {isRTL ? "اسحب وأفلت شيت الـ CSV هنا أو اضغط للتصفح" : "Drag and drop your spreadsheet CSV here"}
+                  </span>
+                  <span className="font-sans text-[10px] text-gray-400 mt-1 block">
+                    {isRTL ? "ندعم ملفات CSV المفصولة بـ (,) أو (;) أو خلايا إكسل" : "Supports CSV separated by comma or semicolon"}
+                  </span>
+                  
+                  <input
+                    type="file"
+                    accept=".csv, .txt"
+                    onChange={handleFileChange}
+                    className="hidden"
+                    id="excel-csv-marketing-file-picker"
+                  />
+                  <label
+                    htmlFor="excel-csv-marketing-file-picker"
+                    className="mt-3.5 px-4 py-2 rounded-xl bg-indigo-100 hover:bg-indigo-200/80 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-sans text-xs font-bold transition duration-150 cursor-pointer"
+                  >
+                    📂 {isRTL ? "اختيار الملف المصدري" : "Choose Source File"}
+                  </label>
+                </div>
+              </div>
+            )}
 
+            {/* Error alerts */}
+            {csvParseError && (
+              <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-xs text-rose-800 dark:text-rose-400 font-bold">
+                ⚠️ {csvParseError}
+              </div>
+            )}
 
-          <div className="flex items-center justify-between">
+            {/* Preview loaded contacts */}
+            {externalCustomers.length > 0 && (
+              <div className="space-y-2 mt-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-sans text-xs font-bold text-emerald-800 dark:text-emerald-400">
+                    ✅ {isRTL 
+                      ? `تم استيراد ${externalCustomers.length} عميل خارجي بنجاح!` 
+                      : `Successfully target-loaded ${externalCustomers.length} external leads!`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExternalCustomers([]);
+                      setExternalFileName('');
+                      setManualRawText('');
+                    }}
+                    className="text-[10px] font-bold text-rose-600 hover:text-rose-500 hover:underline cursor-pointer"
+                  >
+                    ❌ {isRTL ? "حذف القائمة" : "Clear List"}
+                  </button>
+                </div>
+
+                {externalFileName && (
+                  <div className="font-sans text-[11px] text-gray-500 flex items-center gap-1.5 font-bold">
+                    <span>📄 {isRTL ? "اسم الملف المستورد:" : "Source File name:"}</span>
+                    <span className="text-gray-700 dark:text-zinc-300 font-mono">{externalFileName}</span>
+                  </div>
+                )}
+
+                {/* Micro preview grid box */}
+                <div className="max-h-[140px] overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-200 border border-gray-200/50 dark:border-zinc-800 rounded-xl bg-white dark:bg-gray-900/60 p-2.5 space-y-1.5">
+                  {externalCustomers.map((lead, idx) => (
+                    <div 
+                      key={`lead-preview-${idx}`} 
+                      className="flex items-center justify-between py-1 px-1.5 rounded-lg hover:bg-gray-50 dark:hover:bg-zinc-800/40 text-[11px] font-sans"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-400 text-[10px]">#{idx+1}</span>
+                        <span className="text-gray-800 dark:text-zinc-200 font-bold">{lead.name}</span>
+                      </div>
+                      <span className="text-indigo-600 dark:text-indigo-400 font-mono font-medium">{lead.phone}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={handleLaunchCampaign} className="space-y-4">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="font-sans text-xs font-extrabold text-[#0c0f17] dark:text-white uppercase tracking-wider block">
+                {isRTL ? "نص الرسالة الترويجية المخصصة:" : "Campaign Markdown Message Text:"}
+              </label>
+              <div className="text-[10px] text-gray-400 text-start flex items-center gap-1" dir="ltr">
+                <span>Supports tag placeholders: {"{name}"} to auto-inject customer name</span>
+              </div>
+            </div>
+            
+            <textarea
+              value={campaignMessage}
+              onChange={(e) => setCampaignMessage(e.target.value)}
+              placeholder={isRTL
+                ? "اكتب هنا صيغة الرسالة التمويلية (مثال: أهلاً {name}، خصم خاص ٢٥٪ على العطور الفاخرة...)"
+                : "Type message. Put {name} to auto-inject client names dynamically..."
+              }
+              className="w-full min-h-[110px] rounded-2xl border border-gray-200/80 bg-white/85 p-4 font-sans text-xs text-gray-800 outline-none transition-all duration-200 dark:border-gray-800/60 dark:bg-gray-900/60 dark:text-white placeholder-gray-400 focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between flex-wrap gap-4 pt-2">
             <span className="font-sans text-xs text-gray-400">
-              {UI.selectedCount}: <strong className="text-gray-900 dark:text-white font-bold">{selectedCustomerIds.length}</strong> {UI.customersLabel}
+              {isRTL ? "مستهدف حالياً:" : "Current Send list:"} <strong className="text-[#0c0f17] dark:text-white font-bold">
+                {isExternalCampaignMode ? externalCustomers.length : filteredCustomers.length}
+              </strong> {UI.customersLabel}
             </span>
 
             <button
               type="submit"
-              disabled={selectedCustomerIds.length === 0 || !campaignMessage.trim() || isSendingCampaign}
-              className="flex items-center gap-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-sans text-xs font-bold px-5 py-3 shadow-md shadow-indigo-600/10 cursor-pointer"
+              disabled={
+                (isExternalCampaignMode ? externalCustomers.length === 0 : filteredCustomers.length === 0) || 
+                !campaignMessage.trim() || 
+                isSendingCampaign
+              }
+              className="flex items-center gap-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-sans text-xs font-bold px-6 py-3 cursor-pointer shadow-md shadow-indigo-600/10 transition duration-150"
             >
               {isSendingCampaign ? (
                 <>
@@ -1326,6 +2249,18 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
           }
         }
       `}</style>
+
+      {/* Reusable Shipping Invoice modal layout */}
+      <ShippingInvoiceModal
+        order={selectedInvoiceOrder}
+        isOpen={isInvoiceOpen}
+        onClose={() => {
+          setSelectedInvoiceOrder(null);
+          setIsInvoiceOpen(false);
+        }}
+        language={language}
+        allOrders={orders}
+      />
     </div>
   );
 }

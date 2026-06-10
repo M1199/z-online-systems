@@ -152,10 +152,13 @@ function appendApiLog(log: any) {
   saveApiLogs(logs);
 }
 
-async function startServer() {
-  const app = express();
-  const PORT = 3000;
+const app = express();
+const PORT = 3000;
 
+// Export app instance so Netlify / serverless can import and run it
+export { app };
+
+async function startServer() {
   // Middleware for cross-origin and body processing with expanded type support to fix missing N8N JSON headers
   app.use(express.json({ type: ['application/json', 'text/plain', 'application/octet-stream'] }));
   app.use(express.urlencoded({ extended: true }));
@@ -516,6 +519,12 @@ async function startServer() {
     }
   });
 
+  // Under Netlify serverless, we do not mount Vite middleware or serve static files via Express
+  if (process.env.NETLIFY || process.env.NETLIFY_LOCAL) {
+    console.log("[Netlify Functions Mode] Serverless environment identified. Skipping local static server listening.");
+    return;
+  }
+
   // Vite middleware for rendering and serving compilation assets in development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -536,4 +545,7 @@ async function startServer() {
   });
 }
 
-startServer();
+// Only start the local server listener when running directly (i.e. not being called inside serverless function builds)
+if (!process.env.NETLIFY) {
+  startServer();
+}

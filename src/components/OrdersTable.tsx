@@ -4,9 +4,12 @@ import { translations } from '../translations';
 import { 
   SlidersHorizontal, ChevronDown, Check, Trash2, Filter, Sparkles, 
   ExternalLink, ArrowUpDown, Smartphone, MapPin, BadgeDollarSign, Loader2, Send,
-  Calendar, Clock
+  Calendar, Clock, Printer, Receipt
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import ShippingInvoiceModal from './ShippingInvoiceModal';
+import PrintOrdersReportModal from './PrintOrdersReportModal';
+
 
 interface OrdersTableProps {
   language: 'ar' | 'en';
@@ -59,6 +62,11 @@ export default function OrdersTable({
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
+  const [isPrintReportOpen, setIsPrintReportOpen] = useState(false);
+
 
   const dropdownRef = useRef<any>(null);
 
@@ -194,11 +202,22 @@ export default function OrdersTable({
         </div>
 
         {/* Action tags */}
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-2.5 self-end sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setIsPrintReportOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white font-sans text-xs font-bold px-4 shadow-md shadow-indigo-600/15 cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-200 select-none"
+            title={isRTL ? "تصدير وطباعة قائمة الطلبات الحالية مع بوالص الشحن الفردية كملف PDF" : "Export and print currently filtered orders manifest and airway bills to PDF file"}
+          >
+            <Receipt className="h-4.5 w-4.5" />
+            <span>{isRTL ? "تصدير (PDF)" : "Export (PDF)"}</span>
+          </button>
+          
           <span className="font-sans text-[11px] text-gray-400">
             {language === 'ar' ? `تم عرض ${sortedOrders.length} طلب` : `Showing ${sortedOrders.length} orders`}
           </span>
         </div>
+
       </div>
 
       {/* Main Core Orders Table container */}
@@ -242,7 +261,18 @@ export default function OrdersTable({
                   </div>
                 </th>
                 <th className="px-6 py-4 font-sans text-xs font-bold uppercase tracking-wider text-center text-white">
-                  {t.colStatus}
+                  {isRTL ? "بوليصة الشحن" : "Invoice"}
+                </th>
+                <th className="px-6 py-4 font-sans text-xs font-bold uppercase tracking-wider text-center text-white">
+                  <div className="inline-flex items-center gap-1.5 relative justify-center">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-200" />
+                    <span>{t.colStatus}</span>
+                    {orders.filter(o => o.status === 'new').length > 0 && (
+                      <span className="absolute -top-2.5 -right-2.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[9px] font-black text-white shadow-sm ring-1 ring-indigo-900 animate-pulse">
+                        {orders.filter(o => o.status === 'new').length}
+                      </span>
+                    )}
+                  </div>
                 </th>
                 <th className="px-6 py-4 font-sans text-xs font-bold uppercase tracking-wider text-center text-white">
                   {t.colActions}
@@ -256,10 +286,10 @@ export default function OrdersTable({
                     layout
                     id={`order-row-${order.id}`}
                     key={order.id}
-                    initial={{ opacity: 0, y: 15 }}
+                    initial={{ opacity: 0, y: -20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ type: "spring", stiffness: 120, damping: 14 }}
+                    exit={{ opacity: 0, y: 20 }}
+                    transition={{ type: "spring", stiffness: 150, damping: 18 }}
                     className="group hover:bg-gray-50/40 dark:hover:bg-gray-900/10"
                   >
                     {/* ID */}
@@ -342,14 +372,45 @@ export default function OrdersTable({
                       </div>
                     </td>
 
-                    {/* Status badge */}
+                    {/* Shipping label invoice trigger */}
+                    <td className="whitespace-nowrap px-6 py-4.5 text-center font-sans">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedInvoiceOrder(order);
+                          setIsInvoiceOpen(true);
+                        }}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 dark:text-indigo-400 transition-colors cursor-pointer"
+                        title={isRTL ? "عرض وطباعة بوليصة الشحن" : "View & Print Shipping Invoice"}
+                      >
+                        <Printer className="h-4 w-4" />
+                      </button>
+                    </td>
+
+                    {/* Status badge and selection styled as interactive colored button tags */}
                     <td className="whitespace-nowrap px-6 py-4.5 text-center">
-                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider
-                        ${getStatusStyle(order.status)}
-                      `}>
-                        <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                        {t[order.status]}
-                      </span>
+                      <select
+                        id={`status-selector-${order.id}`}
+                        value={order.status}
+                        onChange={(e) => handleStatusSelect(order.id, e.target.value as OrderStatus)}
+                        className={`inline-flex items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-sans font-bold uppercase transition-all duration-200 outline-none focus:ring-2 focus:ring-indigo-500/30 text-center cursor-pointer border-0
+                          ${order.status === 'new' ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 ring-1 ring-blue-500/20' : ''}
+                          ${order.status === 'confirmed' ? 'bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 ring-1 ring-amber-500/20' : ''}
+                          ${order.status === 'shipped' ? 'bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400 ring-1 ring-purple-500/20' : ''}
+                          ${order.status === 'delivered' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 ring-1 ring-emerald-500/20' : ''}
+                          ${order.status === 'cancelled' ? 'bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400 ring-1 ring-rose-500/20' : ''}
+                        `}
+                      >
+                        {statusOptions.map((opt) => (
+                          <option 
+                            key={opt.value} 
+                            value={opt.value} 
+                            className="text-gray-900 dark:text-white bg-white dark:bg-[#111625] text-xs font-semibold"
+                          >
+                            {language === 'ar' ? opt.labelAr.split(' ')[0] : opt.value.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
                     </td>
 
                     {/* Actions button & dropdown */}
@@ -447,6 +508,27 @@ export default function OrdersTable({
           </div>
         )}
       </div>
+
+      {/* Core Shipping Invoice modal inclusion */}
+      <ShippingInvoiceModal
+        order={selectedInvoiceOrder}
+        isOpen={isInvoiceOpen}
+        onClose={() => {
+          setSelectedInvoiceOrder(null);
+          setIsInvoiceOpen(false);
+        }}
+        language={language}
+        allOrders={orders}
+      />
+
+      {/* Comprehensive Shipping & Manifest Bill Export PDF Modal */}
+      <PrintOrdersReportModal
+        orders={sortedOrders}
+        isOpen={isPrintReportOpen}
+        onClose={() => setIsPrintReportOpen(false)}
+        language={language}
+      />
+
     </div>
   );
 }

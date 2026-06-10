@@ -1,9 +1,12 @@
 import React, { useState, useRef } from 'react';
 import { translations } from '../translations';
+import { dbClient } from '../dbClient';
 import { 
   User, RefreshCw, Volume2, Save, Upload, Image, 
-  Settings, Database, Palette, Terminal, Globe, Sliders, AlertTriangle
+  Settings, Database, Palette, Terminal, Globe, Sliders, AlertTriangle, Lock,
+  Download, FileSpreadsheet, FileJson, Check
 } from 'lucide-react';
+import { Order } from '../types';
 
 interface SettingsViewProps {
   language: 'ar' | 'en';
@@ -34,6 +37,12 @@ interface SettingsViewProps {
   setAppLogo: (logo: string) => void;
   dataSource: 'local' | 'sheets' | 'supabase';
   setDataSource: (val: 'local' | 'sheets' | 'supabase') => void;
+  loginUsername: string;
+  setLoginUsername: (u: string) => void;
+  loginPassword: string;
+  setLoginPassword: (p: string) => void;
+  orders: Order[];
+  onRestoreBackup?: (orders: Order[]) => void;
 }
 
 export default function SettingsView({
@@ -64,6 +73,12 @@ export default function SettingsView({
   setAppLogo,
   dataSource,
   setDataSource,
+  loginUsername,
+  setLoginUsername,
+  loginPassword,
+  setLoginPassword,
+  orders,
+  onRestoreBackup,
 }: SettingsViewProps) {
   const t = translations[language];
   const isRTL = language === 'ar';
@@ -80,6 +95,8 @@ export default function SettingsView({
   const [tempSidebarColor, setTempSidebarColor] = useState(sidebarColor);
   const [tempPlaySound, setTempPlaySound] = useState(playNotificationSound);
   const [tempRefreshDuration, setTempRefreshDuration] = useState(autoRefreshDuration);
+  const [tempLoginUsername, setTempLoginUsername] = useState(loginUsername);
+  const [tempLoginPassword, setTempLoginPassword] = useState(loginPassword);
 
   // Local temporary states for server & database connections
   const [tempWebhookUrl, setTempWebhookUrl] = useState(webhookUrl);
@@ -145,35 +162,185 @@ export default function SettingsView({
     reader.readAsDataURL(file);
   };
 
-  const handleSaveGeneral = () => {
+  const handleExportCSV = () => {
+    if (!orders || orders.length === 0) return;
+    const headers = ['ID', 'Customer Name', 'Phone', 'Province', 'Product', 'Price', 'Status', 'Date', 'Email', 'Segment', 'Source'];
+    const headersAr = ['الرقم التعريفي', 'اسم العميل', 'رقم الهاتف', 'المحافظة/الولاية', 'اسم المنتج', 'السعر', 'الحالة', 'التاريخ', 'البريد الإلكتروني', 'التصنيف التسويقي', 'قناة الجذب'];
+    const finalHeaders = language === 'ar' ? headersAr : headers;
+    
+    const csvRows = orders.map(order => [
+      order.id,
+      order.customerName,
+      order.phone,
+      order.province,
+      order.product,
+      order.price,
+      order.status,
+      order.rawDate || order.date,
+      order.email || '',
+      order.marketingSegment || 'New',
+      order.customerSource || 'WhatsApp'
+    ].map(field => `"${String(field || '').replace(/"/g, '""')}"`).join(','));
+
+    // UTF-8 BOM to support arabic inside Excel
+    const csvContent = "\uFEFF" + [finalHeaders.join(','), ...csvRows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `orders_records_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleExportJSON = () => {
+    if (!orders || orders.length === 0) return;
+    const jsonContent = JSON.stringify(orders, null, 2);
+    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `orders_backup_${new Date().toISOString().slice(0, 10)}.json`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const [restoreSuccess, setRestoreSuccess] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const content = event.target?.result as string;
+        const parsed = JSON.parse(content);
+        
+        if (!Array.isArray(parsed)) {
+          throw new Error(isRTL ? "صيغة الملف غير صالحة. تأكد من تحميل ملف نسخة احتياطية صحيح" : "Invalid backup file format. Make sure it is a valid JSON array");
+        }
+
+        // Quick structural validation
+        const isValid = parsed.length === 0 || parsed.every((item: any) => item && typeof item === 'object' && ('customerName' in item || 'customer_name' in item));
+        if (!isValid) {
+          throw new Error(isRTL ? "محتوى الملف لا يتطابق مع نموذج البيانات المطلوب لوحة التحكم" : "File content does not match the dashboard data scheme");
+        }
+
+        if (onRestoreBackup) {
+          onRestoreBackup(parsed);
+          localStorage.setItem('localOrders', JSON.stringify(parsed));
+          setRestoreSuccess(true);
+          setRestoreError(null);
+          setTimeout(() => setRestoreSuccess(false), 5000);
+        } else {
+          throw new Error(isRTL ? "لوحة التوجيه غير مهيأة لاستعادة البيانات" : "State routing callback not bound");
+        }
+      } catch (err: any) {
+        setRestoreError(err.message || (isRTL ? "حدث خطأ غير متوقع أثناء تفريغ محتوى الملف" : "Unexpected error parsing the file"));
+        setRestoreSuccess(false);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleSaveGeneral = async () => {
     setIsSaving(true);
     setErrorText("");
-    
-    setTimeout(() => {
-      // Commit states
-      setAdminName(tempName);
-      setAdminRole(tempRole);
-      setAdminAvatar(tempAvatar);
-      setAppName(tempAppName);
-      setAppLogo(tempAppLogo);
-      setSidebarColor(tempSidebarColor);
-      setPlayNotificationSound(tempPlaySound);
-      setAutoRefreshDuration(tempRefreshDuration);
 
-      // Save to localStorage
-      localStorage.setItem('adminName', tempName);
-      localStorage.setItem('adminRole', tempRole);
-      localStorage.setItem('adminAvatar', tempAvatar);
-      localStorage.setItem('appName', tempAppName);
-      localStorage.setItem('appLogo', tempAppLogo);
-      localStorage.setItem('sidebarColor', tempSidebarColor);
-      localStorage.setItem('playNotificationSound', String(tempPlaySound));
-      localStorage.setItem('autoRefreshDuration', String(tempRefreshDuration));
+    const newUsername = tempLoginUsername.trim();
+    const newPassword = tempLoginPassword.trim();
 
+    if (!newUsername || !newPassword) {
+      setErrorText(isRTL ? "اسم المستخدم وكلمة المرور مطلوبة لأمان التطبيق!" : "Username and password are required for app security!");
       setIsSaving(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-    }, 450);
+      return;
+    }
+    
+    // Database credentials sync logic
+    try {
+      // 1. Try to find if there is an existing database user matching the original local state loginUsername
+      const { data: rowByOldName } = await dbClient
+        .from('system_users')
+        .select('*')
+        .eq('username', loginUsername)
+        .maybeSingle();
+
+      if (rowByOldName) {
+        // Update both username and password for this record
+        const { error: updateError } = await dbClient
+          .from('system_users')
+          .update({ username: newUsername, password: newPassword })
+          .eq('id', rowByOldName.id);
+        
+        if (updateError) {
+          console.warn("Could not update credentials for old user name inside system_users table:", updateError);
+        }
+      } else {
+        // 2. Otherwise check if there is a user with the new username
+        const { data: rowByNewName } = await dbClient
+          .from('system_users')
+          .select('*')
+          .eq('username', newUsername)
+          .maybeSingle();
+
+        if (rowByNewName) {
+          // Keep same username but update its password
+          const { error: updateError } = await dbClient
+            .from('system_users')
+            .update({ password: newPassword })
+            .eq('id', rowByNewName.id);
+          
+          if (updateError) {
+            console.warn("Could not update password for new username inside system_users table:", updateError);
+          }
+        } else {
+          // 3. Otherwise treat it as a new profile and insert a corresponding row in system_users
+          const { error: insertError } = await dbClient
+            .from('system_users')
+            .insert([{ username: newUsername, password: newPassword }]);
+          
+          if (insertError) {
+            console.warn("Could not insert new login user inside system_users table:", insertError);
+          }
+        }
+      }
+    } catch (dbErr) {
+      console.warn("Cloud credentials sync had a network/connection failure, falling back to local storage:", dbErr);
+    }
+
+    // Commit state changes locally
+    setAdminName(tempName);
+    setAdminRole(tempRole);
+    setAdminAvatar(tempAvatar);
+    setAppName(tempAppName);
+    setAppLogo(tempAppLogo);
+    setSidebarColor(tempSidebarColor);
+    setPlayNotificationSound(tempPlaySound);
+    setAutoRefreshDuration(tempRefreshDuration);
+    setLoginUsername(newUsername);
+    setLoginPassword(newPassword);
+
+    // Save to localStorage as redundancy configuration
+    localStorage.setItem('adminName', tempName);
+    localStorage.setItem('adminRole', tempRole);
+    localStorage.setItem('adminAvatar', tempAvatar);
+    localStorage.setItem('appName', tempAppName);
+    localStorage.setItem('appLogo', tempAppLogo);
+    localStorage.setItem('sidebarColor', tempSidebarColor);
+    localStorage.setItem('playNotificationSound', String(tempPlaySound));
+    localStorage.setItem('autoRefreshDuration', String(tempRefreshDuration));
+    localStorage.setItem('loginUsername', newUsername);
+    localStorage.setItem('loginPassword', newPassword);
+
+    setIsSaving(false);
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
   };
 
   const handleSaveServer = () => {
@@ -263,10 +430,10 @@ export default function SettingsView({
                   <img
                     src={tempAppLogo}
                     alt="Temp App Logo"
-                    className="h-14 w-14 rounded-xl object-contain border-2 border-emerald-500/40 bg-gray-50 dark:bg-gray-900/40 p-1 shadow-sm"
+                    className="h-14 w-14 rounded-full object-cover border-2 border-emerald-500/40 bg-gray-50 dark:bg-gray-900/40 p-1 shadow-sm"
                   />
                 ) : (
-                  <div className="h-14 w-14 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-750 flex items-center justify-center text-gray-400 text-xs font-bold bg-gray-50 dark:bg-gray-900/40">
+                  <div className="h-14 w-14 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-750 flex items-center justify-center text-gray-400 text-xs font-bold bg-gray-50 dark:bg-gray-900/40">
                     {isRTL ? "لا شعار" : "No Logo"}
                   </div>
                 )}
@@ -445,6 +612,55 @@ export default function SettingsView({
               </div>
             </div>
 
+            {/* CARD E: System Security & Authentication Credentials */}
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
+                    {isRTL ? "أمان النظام وبيانات الدخول للوحة التحكم" : "System Security & Dashboard Credentials"}
+                  </h3>
+                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                    {isRTL 
+                      ? "قم بتغيير اسم المستخدم وكلمة المرور لتأمين لوحة مبيعات متجرك ومزامنة البيانات اللحظية." 
+                      : "Modify the administrator username and password to secure your store analytics area and real-time syncing."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
+                <div className="space-y-1.5">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                    {isRTL ? "اسم المستخدم للوحة" : "Login Username"}
+                  </label>
+                  <input
+                    id="settings-username-input"
+                    type="text"
+                    value={tempLoginUsername}
+                    onChange={(e) => setTempLoginUsername(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/80 focus:ring-1 focus:ring-emerald-500/20"
+                    placeholder="admin"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                    {isRTL ? "كلمة المرور الجديدة" : "New Secure Password"}
+                  </label>
+                  <input
+                    id="settings-password-input"
+                    type="text"
+                    value={tempLoginPassword}
+                    onChange={(e) => setTempLoginPassword(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold font-mono text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/80 focus:ring-1 focus:ring-emerald-500/20 text-start"
+                    placeholder="Enter new password"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* CARD C: Palette Customizer (Sidebar Background color chooser) */}
             <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
               <div className="flex items-start gap-3">
@@ -587,6 +803,115 @@ export default function SettingsView({
                     <option value="30">30 {t.seconds}</option>
                   </select>
                 </div>
+              </div>
+            </div>
+
+            {/* CARD F: Secure Data Backup & Export */}
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                  <Database className="h-5 w-5" />
+                </div>
+                <div className="text-start">
+                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
+                    {isRTL ? "النسخ الاحتياطي وتصدير البيانات الآمن" : "Secure Data Backup & Local Export"}
+                  </h3>
+                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                    {isRTL 
+                      ? "قم بتصدير بيانات جميع الطلبات المسجلة محلياً في متناول يدك لضمان توافر البيانات وأمّان متجرك الدائم." 
+                      : "Export all registered orders to local files to maintain full physical data backups and offline safety."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-gray-50/50 dark:bg-gray-900/10 border border-gray-100 dark:border-gray-800/10 flex flex-col sm:flex-row justify-between items-center gap-4 text-start">
+                <div>
+                  <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                    {isRTL ? "مجموع سجلات الطلبات المتاحة" : "Total Ready Order Records"}
+                  </div>
+                  <div className="text-2xl font-black text-gray-900 dark:text-white mt-1">
+                    {orders?.length || 0} <span className="text-xs font-normal text-gray-500">{isRTL ? "طلب مسجل" : "records"}</span>
+                  </div>
+                </div>
+                
+                <div className="flex flex-wrap gap-2.5 w-full sm:w-auto">
+                  {/* Export EXCEL/CSV */}
+                  <button
+                    id="export-csv-btn"
+                    onClick={handleExportCSV}
+                    disabled={!orders || orders.length === 0}
+                    type="button"
+                    className="flex-1 sm:flex-none h-11 px-4 flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#181f33] border border-gray-200 dark:border-gray-800 hover:border-emerald-500 dark:hover:border-emerald-500/60 transition-all text-xs font-bold text-gray-750 dark:text-gray-200 cursor-pointer disabled:opacity-40"
+                  >
+                    <FileSpreadsheet className="h-4.5 w-4.5 text-emerald-500" />
+                    <span>{isRTL ? "تصدير Excel (CSV)" : "Export CSV (Excel)"}</span>
+                  </button>
+
+                  {/* Export JSON Backup */}
+                  <button
+                    id="export-json-btn"
+                    onClick={handleExportJSON}
+                    disabled={!orders || orders.length === 0}
+                    type="button"
+                    className="flex-1 sm:flex-none h-11 px-4 flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#181f33] border border-gray-200 dark:border-gray-800 hover:border-indigo-500 dark:hover:border-indigo-500/60 transition-all text-xs font-bold text-gray-750 dark:text-gray-200 cursor-pointer disabled:opacity-40"
+                  >
+                    <FileJson className="h-4.5 w-4.5 text-indigo-500" />
+                    <span>{isRTL ? "نسخة احتياطية (JSON)" : "System Backup (JSON)"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Restore/Upload Backup block */}
+              <div className="p-4 rounded-2xl border border-dashed border-gray-200 dark:border-zinc-800 bg-gray-50/25 dark:bg-zinc-900/5 space-y-3 text-start">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-sans text-xs font-black text-gray-800 dark:text-white uppercase tracking-wide">
+                      {isRTL ? "استيراد واستعادة نسخة احتياطية للفواتير والبيانات" : "Import & Restore System Backup"}
+                    </h4>
+                    <p className="font-sans text-[10px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
+                      {isRTL 
+                        ? "اختر ملف النسخة الاحتياطية بصيغة JSON التي قمت بتصديرها مسبقاً لاستعادتها فوراً لتحديث قاعدة البيانات المتاحة بالنظام."
+                        : "Upload a valid JSON backup file that was previously exported to instantly recover your dashboard system database."}
+                    </p>
+                  </div>
+                  
+                  <button
+                    type="button"
+                    onClick={() => backupInputRef.current?.click()}
+                    className="h-10 px-4.5 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-indigo-500/10 shrink-0 select-none"
+                  >
+                    <Upload className="h-4 w-4" />
+                    <span>{isRTL ? "رفع واستعادة البيانات" : "Upload JSON"}</span>
+                  </button>
+                  
+                  <input
+                    type="file"
+                    ref={backupInputRef}
+                    onChange={handleImportBackup}
+                    accept=".json"
+                    className="hidden"
+                  />
+                </div>
+
+                {/* Success Alert */}
+                {restoreSuccess && (
+                  <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+                    <Check className="h-4 w-4 shrink-0 animate-bounce" />
+                    <span className="font-sans text-[11px] font-bold">
+                      {isRTL ? "🎉 تم استيراد واستعادة البيانات والطلبات بنجاح وتحديث كافة السجلات بالكامل!" : "🎉 Backup successfully parsed & all orders restored!"}
+                    </span>
+                  </div>
+                )}
+
+                {/* Error Alert */}
+                {restoreError && (
+                  <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl flex items-center gap-2 text-rose-500">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span className="font-sans text-[11px] font-semibold">
+                      {restoreError}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 

@@ -235,7 +235,7 @@ export default function Header({
             <img
               src={adminAvatar}
               alt="Manager Avatar"
-              className="h-10 w-10 rounded-xl object-cover ring-2 ring-indigo-500/10 dark:ring-indigo-500/20"
+              className="h-10 w-10 rounded-full object-cover ring-2 ring-indigo-500/10 dark:ring-indigo-500/20"
               referrerPolicy="no-referrer"
             />
             <div className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0c0f17]" />

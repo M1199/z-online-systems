@@ -16,6 +16,7 @@ interface SidebarProps {
   appLogo: string;
   isCollapsed: boolean;
   onClose: () => void;
+  onLogout?: () => void;
 }
 
 const colorBgClasses = {
@@ -40,7 +41,8 @@ export default function Sidebar({
   sidebarColor,
   appLogo,
   isCollapsed,
-  onClose
+  onClose,
+  onLogout
 }: SidebarProps) {
   const t = translations[language];
   const isRTL = language === 'ar';
@@ -78,12 +80,12 @@ export default function Sidebar({
         {/* Brand Header */}
         <div className="flex h-20 items-center justify-between px-6 border-b border-white/5">
           <div className="flex items-center gap-3">
-            <div className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white overflow-hidden shrink-0">
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-white overflow-hidden shrink-0">
               {appLogo ? (
                 <img 
                   src={appLogo} 
                   alt="App Logo" 
-                  className="h-10 w-10 object-contain rounded-lg" 
+                  className="h-11 w-11 object-cover rounded-full" 
                   referrerPolicy="no-referrer" 
                 />
               ) : (
@@ -171,6 +173,20 @@ export default function Sidebar({
             );
           })}
         </nav>
+
+        {/* Dynamic Log Out Section */}
+        <div className="border-t border-white/5 p-4 shrink-0">
+          <button
+            id="sidebar-logout-btn"
+            onClick={() => {
+              if (onLogout) onLogout();
+            }}
+            className="flex w-full items-center gap-3.5 rounded-xl px-4 py-3 font-sans text-sm font-bold text-rose-450 hover:bg-rose-500/10 hover:text-rose-400 transition-all duration-150 cursor-pointer"
+          >
+            <LogOut className="h-5 w-5 text-rose-400 shrink-0" />
+            <span className="flex-1 text-start">{isRTL ? "تسجيل الخروج" : "Log Out"}</span>
+          </button>
+        </div>
 
       </aside>
     </>

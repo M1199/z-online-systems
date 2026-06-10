@@ -7,6 +7,7 @@ import Header from './components/Header';
 import StatsCards from './components/StatsCards';
 import OrdersTable from './components/OrdersTable';
 import ErrorBoundary from './components/ErrorBoundary';
+import LoginView from './components/LoginView';
 
 // Lazy load non-critical view screens for fast initial page load and code splitting
 const ReportsView = lazy(() => import('./components/ReportsView'));
@@ -31,7 +32,14 @@ const mapDatabaseRow = (row: any): Order => {
     status: (row.status || 'new') as OrderStatus,
     marketingSegment: row.customer_type || row.marketing_segment || row.marketingSegment || 'New',
     customerSource: row.visit_source || row.customer_source || row.customerSource || row.source || 'WhatsApp',
-    date: row.created_at || row.created_at === null ? (row.created_at ? new Date(row.created_at).toLocaleString() : new Date().toLocaleString()) : (row.date ? new Date(row.date).toLocaleString() : new Date().toLocaleString())
+    date: row.created_at || row.created_at === null ? (row.created_at ? new Date(row.created_at).toLocaleString() : new Date().toLocaleString()) : (row.date ? new Date(row.date).toLocaleString() : new Date().toLocaleString()),
+    rawDate: row.created_at || row.date || new Date().toISOString(),
+    shipping_cost: Number(row.shipping_cost) !== undefined && row.shipping_cost !== null ? Number(row.shipping_cost) : 0,
+    subtotal: Number(row.subtotal) !== undefined && row.subtotal !== null ? Number(row.subtotal) : 0,
+    total_price: Number(row.total_price) !== undefined && row.total_price !== null ? Number(row.total_price) : Number(row.price) || 0,
+    quantity: row.quantity !== undefined && row.quantity !== null ? Number(row.quantity) : 1,
+    order_items_json: row.order_items_json || null,
+    order_summary: row.order_summary || ''
   };
 };
 
@@ -191,6 +199,22 @@ export default function App() {
   const [adminRole, setAdminRole] = useState(() => {
     return localStorage.getItem('adminRole') || 'مدير لوجستيات النظام';
   });
+
+  // Login Authentication credentials with persistent settings.
+  const [loginUsername, setLoginUsername] = useState(() => {
+    return localStorage.getItem('loginUsername') || 'admin';
+  });
+  const [loginPassword, setLoginPassword] = useState(() => {
+    return localStorage.getItem('loginPassword') || 'admin';
+  });
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    return localStorage.getItem('isAuthenticated') === 'true';
+  });
+
+  const handleLogout = () => {
+    localStorage.removeItem('isAuthenticated');
+    setIsAuthenticated(false);
+  };
   
   const [notifications, setNotifications] = useState<NotificationItem[]>([
     {
@@ -203,6 +227,59 @@ export default function App() {
       type: 'info'
     }
   ]);
+
+  // Keep track of registered order IDs to prevent duplicate alert triggers and capture new records
+  const seenOrderIdsRef = useRef<Set<string>>(new Set());
+
+  // Reset tracking sets on user data source shifts (Local files vs live Cloud Database)
+  useEffect(() => {
+    seenOrderIdsRef.current = new Set();
+  }, [dataSource]);
+
+  // Detect and broadcast incoming or synchronized shipping invoice / customer profiles
+  useEffect(() => {
+    if (!orders || orders.length === 0) return;
+
+    // Fast-pass first baseline load, avoiding notifying on pre-existing database setups
+    if (seenOrderIdsRef.current.size === 0) {
+      const existingIds = new Set(orders.map(o => o.id));
+      seenOrderIdsRef.current = existingIds;
+      return;
+    }
+
+    // Isolate outstanding customer IDs that haven't been indexed in the view list yet
+    const outstandingNew = orders.filter(o => !seenOrderIdsRef.current.has(o.id));
+
+    if (outstandingNew.length > 0) {
+      // Create detailed system alerts in Arabic and English translations
+      const freshAlerts: NotificationItem[] = outstandingNew.map(item => ({
+        id: `notif-${Date.now()}-${item.id}`,
+        textAr: `🆕 عميل جديد: تم تسجيل طلب جديد باسم "${item.customerName}" لشراء (${item.product || 'منتج'}) بقيمة ${item.price.toLocaleString()} ج.م.`,
+        textEn: `🆕 New Customer: A new order registered under "${item.customerName}" for (${item.product || 'item'}) worth ${item.price.toLocaleString()} EGP.`,
+        timeAr: 'قبل قليل',
+        timeEn: 'Just now',
+        read: false,
+        type: 'success'
+      }));
+
+      // Play custom auditory notification
+      playElegantChime();
+
+      // Dispatch dynamic visual action toasts
+      const leadSample = outstandingNew[0];
+      setToastMessage({
+        ar: `🔔 تم إضافة عميل جديد باسم "${leadSample.customerName}" لقاعدة البيانات!`,
+        en: `🔔 New customer profile registered: "${leadSample.customerName}"!`
+      });
+      setTimeout(() => setToastMessage(null), 5000);
+
+      // Mutate notification center feed
+      setNotifications(prev => [...freshAlerts, ...prev]);
+
+      // Cache outstanding IDs into search indexes
+      outstandingNew.forEach(item => seenOrderIdsRef.current.add(item.id));
+    }
+  }, [orders]);
   
   const [logs, setLogs] = useState<WebhookLog[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -586,6 +663,28 @@ export default function App() {
     }
   };
 
+  if (!isAuthenticated) {
+    return (
+      <LoginView
+        language={language}
+        setLanguage={setLanguage}
+        correctUsername={loginUsername}
+        correctPassword={loginPassword}
+        onLoginSuccess={(user, pass) => {
+          setLoginUsername(user);
+          if (pass) {
+            setLoginPassword(pass);
+            localStorage.setItem('loginPassword', pass);
+          }
+          localStorage.setItem('loginUsername', user);
+          setIsAuthenticated(true);
+        }}
+        appName={appName}
+        appLogo={appLogo}
+      />
+    );
+  }
+
   return (
     <div 
       className={`min-h-screen bg-[#edf1f6] text-gray-800 dark:bg-black dark:text-gray-200 flex flex-col md:flex-row`} 
@@ -611,6 +710,7 @@ export default function App() {
           setIsSidebarCollapsed(true);
           localStorage.setItem('sidebarCollapsed', 'true');
         }}
+        onLogout={handleLogout}
       />
 
       {/* Main Panel grid container */}
@@ -747,6 +847,12 @@ export default function App() {
                     setAppLogo={setAppLogo}
                     dataSource={dataSource}
                     setDataSource={setDataSource}
+                    loginUsername={loginUsername}
+                    setLoginUsername={setLoginUsername}
+                    loginPassword={loginPassword}
+                    setLoginPassword={setLoginPassword}
+                    orders={orders}
+                    onRestoreBackup={setOrders}
                   />
                 </Suspense>
               </ErrorBoundary>
@@ -932,6 +1038,7 @@ CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
                         playNotificationChime={playElegantChime}
                         onImportToSystem={handleImportToLocalSystem}
                         onOrdersChange={setOrders}
+                        parentOrders={orders}
                       />
                     </Suspense>
                   </ErrorBoundary>

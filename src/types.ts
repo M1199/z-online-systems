@@ -9,9 +9,16 @@ export interface Order {
   price: number;
   status: OrderStatus;
   date: string;
+  rawDate?: string;
   email?: string;
   marketingSegment?: string;
   customerSource?: string;
+  shipping_cost?: number;
+  subtotal?: number;
+  total_price?: number;
+  quantity?: number;
+  order_items_json?: any;
+  order_summary?: string;
 }
 
 export interface NotificationItem {

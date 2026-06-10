@@ -8,6 +8,16 @@
   # The directory where the compiled HTML, CSS, and JS files are generated
   publish = "dist"
 
+# Configure Serverless functions bundler to use esbuild
+[functions]
+  node_bundler = "esbuild"
+
+# Serverless API proxying: Rewrite all client /api/* calls to Netlify Serverless Express Function
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api"
+  status = 200
+
 # Single Page Application (SPA) Redirect rule
 # Prevents 404 errors when reloading the page or accessing deeper client-side routes directly
 [[redirects]]
