@@ -1,10 +1,10 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, memo } from 'react';
 import { Order, OrderStatus } from '../types';
 import { translations } from '../translations';
 import { 
   SlidersHorizontal, ChevronDown, Check, Trash2, Filter, Sparkles, 
   ExternalLink, ArrowUpDown, Smartphone, MapPin, BadgeDollarSign, Loader2, Send,
-  Calendar, Clock, Printer, Receipt
+  Calendar, Clock, Printer, Receipt, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
@@ -47,7 +47,7 @@ const formatOrderDateTime = (dateStr: string, isAr: boolean) => {
   }
 };
 
-export default function OrdersTable({
+const OrdersTable = memo(function OrdersTable({
   language,
   orders,
   onUpdateStatus,
@@ -66,7 +66,12 @@ export default function OrdersTable({
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [isPrintReportOpen, setIsPrintReportOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
+  // Reset page to 1 when search query or status filter changes to prevent empty page states
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter]);
 
   const dropdownRef = useRef<any>(null);
 
@@ -108,6 +113,15 @@ export default function OrdersTable({
     }
     return sortOrder === 'asc' ? comp : -comp;
   });
+
+  // Paginated calculations
+  const itemsPerPage = 10;
+  const totalPages = Math.ceil(sortedOrders.length / itemsPerPage);
+  const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages || 1));
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
+  const endIndex = Math.min(startIndex + itemsPerPage, sortedOrders.length);
+
+  const paginatedOrders = sortedOrders.slice(startIndex, endIndex);
 
   const toggleSort = (field: 'id' | 'price' | 'date') => {
     if (sortField === field) {
@@ -281,16 +295,11 @@ export default function OrdersTable({
             </thead>
             <tbody className="divide-y divide-gray-100/50 dark:divide-gray-800/30">
               <AnimatePresence mode="popLayout">
-                {sortedOrders.map((order) => (
-                  <motion.tr
-                    layout
+                {paginatedOrders.map((order) => (
+                  <tr
                     id={`order-row-${order.id}`}
                     key={order.id}
-                    initial={{ opacity: 0, y: -20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 20 }}
-                    transition={{ type: "spring", stiffness: 150, damping: 18 }}
-                    className="group hover:bg-gray-50/40 dark:hover:bg-gray-900/10"
+                    className="group hover:bg-gray-50/40 dark:hover:bg-gray-900/10 border-b border-gray-100 dark:border-zinc-850/30"
                   >
                     {/* ID */}
                     <td className="whitespace-nowrap px-6 py-4.5">
@@ -486,7 +495,7 @@ export default function OrdersTable({
                         )}
                       </AnimatePresence>
                     </td>
-                  </motion.tr>
+                  </tr>
                 ))}
               </AnimatePresence>
             </tbody>
@@ -505,6 +514,97 @@ export default function OrdersTable({
                 ? 'جرب البحث بقيم بديلة أو قم بإزالة مرشحات الحالات للعثور على النتائج المطلوبة.' 
                 : 'Try adjusting filters or modifying keywords to verify database elements.'}
             </p>
+          </div>
+        )}
+
+        {/* Pagination Bar */}
+        {totalPages > 1 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 bg-slate-50/50 dark:bg-zinc-950/25 border-t border-gray-100 dark:border-zinc-800/80">
+            {/* Page Info text */}
+            <div className="text-xs font-bold text-gray-500 dark:text-zinc-400">
+              {isRTL ? (
+                <span>
+                  عرض <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> إلى <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{endIndex}</strong> من أصل <strong className="font-extrabold text-[#0c0f17] dark:text-white">{sortedOrders.length}</strong> طلب
+                </span>
+              ) : (
+                <span>
+                  Showing <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> to <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{endIndex}</strong> of <strong className="font-extrabold text-[#0c0f17] dark:text-white">{sortedOrders.length}</strong> orders
+                </span>
+              )}
+            </div>
+
+            {/* Pagination buttons */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Prev Page */}
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={safeCurrentPage === 1}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                title={isRTL ? "الصفحة السابقة" : "Previous Page"}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              {/* Page Numbers Block */}
+              {(() => {
+                const pages: (number | string)[] = [];
+                if (totalPages <= 5) {
+                  for (let i = 1; i <= totalPages; i++) pages.push(i);
+                } else {
+                  pages.push(1);
+                  const start = Math.max(2, safeCurrentPage - 1);
+                  const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+                  
+                  if (start > 2) {
+                    pages.push('...');
+                  }
+                  for (let i = start; i <= end; i++) {
+                    pages.push(i);
+                  }
+                  if (end < totalPages - 1) {
+                    pages.push('...');
+                  }
+                  pages.push(totalPages);
+                }
+
+                return pages.map((page, idx) => {
+                  if (typeof page === 'string') {
+                    return (
+                      <span key={`ell-${idx}`} className="px-1 text-xs text-gray-400 select-none">
+                        ...
+                      </span>
+                    );
+                  }
+                  const isCurrent = page === safeCurrentPage;
+                  return (
+                    <button
+                      key={`page-${page}`}
+                      type="button"
+                      onClick={() => setCurrentPage(page)}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
+                        ${isCurrent 
+                          ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
+                          : 'border-indigo-100 dark:border-zinc-850 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 hover:border-indigo-200'
+                        }`}
+                    >
+                      {page}
+                    </button>
+                  );
+                });
+              })()}
+
+              {/* Next Page */}
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                disabled={safeCurrentPage === totalPages}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                title={isRTL ? "الصفحة التالية" : "Next Page"}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -531,4 +631,6 @@ export default function OrdersTable({
 
     </div>
   );
-}
+});
+
+export default OrdersTable;

@@ -45,7 +45,7 @@ interface SettingsViewProps {
   onRestoreBackup?: (orders: Order[]) => void;
 }
 
-export default function SettingsView({
+const SettingsView = React.memo(function SettingsView({
   language,
   webhookUrl,
   setWebhookUrl,
@@ -379,16 +379,43 @@ export default function SettingsView({
           <h2 className="font-sans text-xl font-extrabold text-[#0c0f17] dark:text-white">
             {t.settingsTitle}
           </h2>
-          <p className="mt-1 font-sans text-xs text-gray-400 dark:text-gray-500">
+          <p className="mt-1 font-sans text-xs text-gray-400 dark:text-gray-200">
             {isRTL 
-              ? "قم بضبط المعلمات العامة للتطبيق وتخصيص الملف الشخصي." 
-              : "Manage dynamic administrator bio, customize interface visuals, and background options."}
+              ? "قم بضبط المعلمات العامة للتطبيق وتخصيص الملف الشخصي وتوصيلات الـ Webhooks وقاعدة البيانات." 
+              : "Manage dynamic administrator bio, customize interface visuals, webhooks, and background cloud options."}
           </p>
         </div>
       </div>
 
+      {/* Sub-tab Navigation */}
+      <div className="flex gap-2 border-b border-gray-100 dark:border-gray-800/40 pb-px">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('general')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+            activeSubTab === 'general' 
+              ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-extrabold' 
+              : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
+          }`}
+        >
+          {isRTL ? "إعدادات الهوية والعامة" : "General & Identity Branding"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('server')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+            activeSubTab === 'server' 
+              ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-extrabold' 
+              : 'border-transparent text-gray-400 hover:text-gray-650 dark:hover:text-gray-300'
+          }`}
+        >
+          {isRTL ? "روابط الـ Webhooks والمزامنة" : "API Webhooks & Cloud Databases"}
+        </button>
+      </div>
+
       <div className="max-w-3xl space-y-6">
-        <div className="space-y-6">
+        {activeSubTab === 'general' ? (
+          <div className="space-y-6">
             
             {/* CARD A: App & Store Properties */}
           <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
@@ -400,7 +427,7 @@ export default function SettingsView({
                 <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
                   {isRTL ? "خصائص هوية التطبيق والمتجر" : "Application Identity & Retail Branding"}
                 </h3>
-                <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white leading-relaxed">
                   {isRTL 
                     ? "غير اسم وشعار المتجر الرسمي ليظهر للزبائن والموظفين على واجهات النظام وفي القائمة الجانبية." 
                     : "Modify global store name and application logo branding across structural page templates."}
@@ -410,7 +437,7 @@ export default function SettingsView({
 
             {/* Store Name custom input */}
             <div className="space-y-1.5 pt-2">
-              <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+              <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider">
                 {isRTL ? "اسم المتجر / اسم التطبيق" : "Store Name / Application Text"}
               </label>
               <input
@@ -477,7 +504,7 @@ export default function SettingsView({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-sans text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
+                  <label className="font-sans text-[10px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider block">
                     {isRTL ? "أو ضع رابطاً مباشراً لشعار المتجر" : "Or enter direct store logo URL"}
                   </label>
                   <input
@@ -503,7 +530,7 @@ export default function SettingsView({
                   <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
                     {isRTL ? "تعديل الملف الشخصي لمدير النظام" : "Admin Profile Properties"}
                   </h3>
-                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 max-w-lg leading-relaxed">
+                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white max-w-lg leading-relaxed">
                     {isRTL 
                       ? "غير صورة وبيانات المدير لعرضها في القائمة الجانبية والشريط العلوي للتطبيق." 
                       : "Update the manager profile details, change biological photo or roles shown on sidebar and header."}
@@ -567,7 +594,7 @@ export default function SettingsView({
 
                   {/* Paste URL option */}
                   <div className="space-y-1">
-                    <label className="font-sans text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
+                    <label className="font-sans text-[10px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider block">
                       {isRTL ? "أو ضع رابطاً مباشراً للصورة البديلة" : "Or enter direct image URL"}
                     </label>
                     <input
@@ -585,7 +612,7 @@ export default function SettingsView({
               {/* Inputs: Profile Name and job position */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
                 <div className="space-y-1.5">
-                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider">
                     {isRTL ? "اسم الأدمن / المدير" : "Admin Dashboard Name"}
                   </label>
                   <input
@@ -598,7 +625,7 @@ export default function SettingsView({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider">
                     {isRTL ? "المسمى الوظيفي" : "Operational Team Role"}
                   </label>
                   <input
@@ -622,7 +649,7 @@ export default function SettingsView({
                   <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
                     {isRTL ? "أمان النظام وبيانات الدخول للوحة التحكم" : "System Security & Dashboard Credentials"}
                   </h3>
-                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white leading-relaxed">
                     {isRTL 
                       ? "قم بتغيير اسم المستخدم وكلمة المرور لتأمين لوحة مبيعات متجرك ومزامنة البيانات اللحظية." 
                       : "Modify the administrator username and password to secure your store analytics area and real-time syncing."}
@@ -632,7 +659,7 @@ export default function SettingsView({
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
                 <div className="space-y-1.5">
-                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider">
                     {isRTL ? "اسم المستخدم للوحة" : "Login Username"}
                   </label>
                   <input
@@ -868,7 +895,7 @@ export default function SettingsView({
                     <h4 className="font-sans text-xs font-black text-gray-800 dark:text-white uppercase tracking-wide">
                       {isRTL ? "استيراد واستعادة نسخة احتياطية للفواتير والبيانات" : "Import & Restore System Backup"}
                     </h4>
-                    <p className="font-sans text-[10px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
+                    <p className="font-sans text-[10px] text-gray-400 dark:text-gray-300 mt-1 leading-relaxed">
                       {isRTL 
                         ? "اختر ملف النسخة الاحتياطية بصيغة JSON التي قمت بتصديرها مسبقاً لاستعادتها فوراً لتحديث قاعدة البيانات المتاحة بالنظام."
                         : "Upload a valid JSON backup file that was previously exported to instantly recover your dashboard system database."}
@@ -940,7 +967,210 @@ export default function SettingsView({
               </button>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Card 1: Data Connection Mode Selection */}
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md border border-gray-100 dark:border-[#1e293b]/50 space-y-5 text-start">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400">
+                  <Database className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
+                    {isRTL ? "مكان ومصدر مزامنة البيانات" : "Data Connection & Local Sync Engine"}
+                  </h3>
+                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white leading-relaxed">
+                    {isRTL 
+                      ? "اختر ما إذا كنت ترغب بتخزين فواتير الطلبات وحفظها محلياً بمتصفحك فقط، أو ربطها بقاعدة بيانات سحابية متقدمة لمزامنة الموظفين فوراً." 
+                      : "Choose whether to persist order records within local browser memory or integrate with Supabase cloud."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                {/* Local Demo */}
+                <button
+                  type="button"
+                  onClick={() => setTempDataSource('local')}
+                  className={`flex items-start p-4 rounded-2xl border transition-all text-start cursor-pointer group ${
+                    tempDataSource === 'local' 
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
+                      : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-250'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <span className="font-sans text-xs font-black text-gray-800 dark:text-white block">
+                      {isRTL ? "📁 تخزين محلي وتصدير يدوي" : "📁 Local Browser Storage Only"}
+                    </span>
+                    <span className="font-sans text-[11px] text-gray-400 dark:text-white block leading-relaxed">
+                      {isRTL 
+                        ? "سرعة فائقة مخصصة للتجربة دون خوادم خارجية وقابلة للتصدير للنسخ الاحتياطي اليدوي بملفات ملموسة."
+                        : "Ultra-fast response stored totally in your browser Cache. Safe for offline or manual spreadsheet exports."}
+                    </span>
+                  </div>
+                </button>
+
+                {/* Supabase */}
+                <button
+                  type="button"
+                  onClick={() => setTempDataSource('supabase')}
+                  className={`flex items-start p-4 rounded-2xl border transition-all text-start cursor-pointer group ${
+                    tempDataSource === 'supabase' 
+                      ? 'border-emerald-500 bg-emerald-50/5 dark:bg-emerald-500/5 shadow-md ring-2 ring-emerald-400/20' 
+                      : 'border-gray-100 bg-gray-50/50 dark:border-gray-800/40 dark:bg-gray-900/10 hover:border-gray-250'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <span className="font-sans text-xs font-black text-gray-800 dark:text-white block">
+                      {isRTL ? "⚡ قاعدة بيانات Supabase السحابية" : "⚡ Supabase Real-Time Cloud Engine"}
+                    </span>
+                    <span className="font-sans text-[11px] text-gray-400 dark:text-white block leading-relaxed">
+                      {isRTL 
+                        ? "ربط فوري يربط الموظفين واللوجستيات ليروا كافة التعديلات على الشحنات وحالة التوصيل لحظة بلحظة."
+                        : "Connect dynamic Cloud instances to let active team members and agents view live status updates instantly."}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Card 2: Supabase Credentials */}
+            {tempDataSource === 'supabase' && (
+              <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md border border-gray-100 dark:border-[#1e293b]/50 space-y-5 text-start animate-slideDown">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400">
+                    <Terminal className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
+                      {isRTL ? "معلمات الاتصال بقاعدة البيانات السحابية" : "Supabase Connection Credentials"}
+                    </h3>
+                    <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white leading-relaxed">
+                      {isRTL 
+                        ? "أنت متصل الآن بالمزود السحابي الرسمي. يمكنك تغيير المعلمات للاتصال بمستودعك أو حساب مخصص." 
+                        : "Provide your API boundaries for the PostgreSQL Cloud service. Please secure these secrets in runtime."}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-4 pt-2">
+                  <div className="space-y-1.5">
+                    <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider block">
+                      {isRTL ? "رابط خادم Supabase URL" : "Supabase Access API Endpoint (URL)"}
+                    </label>
+                    <input
+                      type="text"
+                      value={tempSupabaseUrl}
+                      onChange={(e) => setTempSupabaseUrl(e.target.value)}
+                      placeholder="https://your-project.supabase.co"
+                      className="w-full h-11 rounded-xl border border-gray-200 bg-white dark:bg-gray-900 px-4 text-xs font-mono outline-none transition-all focus:border-purple-550 dark:border-gray-800/60 dark:text-gray-200"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider block">
+                      {isRTL ? "المفتاح العام Anon Key" : "Supabase Public Access Key (Anon Key)"}
+                    </label>
+                    <input
+                      type="password"
+                      value={tempSupabaseKey}
+                      onChange={(e) => setTempSupabaseKey(e.target.value)}
+                      placeholder="eyJhbGciOiJIUzI1NiIs..."
+                      className="w-full h-11 rounded-xl border border-gray-200 bg-white dark:bg-gray-900 px-4 text-xs font-mono outline-none transition-all focus:border-purple-550 dark:border-gray-800/60 dark:text-gray-200"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Card 3: Webhooks Integration urls */}
+            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md border border-gray-100 dark:border-[#1e293b]/50 space-y-5 text-start font-sans">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
+                  <Globe className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
+                    {isRTL ? "روابط الـ Webhooks والتكامل مع n8n" : "Operational & SMS Marketing Webhooks"}
+                  </h3>
+                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white leading-relaxed">
+                    {isRTL 
+                      ? "قم بتغذية روابط n8n بالمنافذ النشطة لمعالجة الطلبات وإطلاق حملات رسائل العملاء." 
+                      : "Define targeted API webhook pipelines to trigger operational order state and bulk SMS campaigns from n8n panels."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-4 pt-2 font-sans">
+                {/* Order update webhook */}
+                <div className="space-y-1.5">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider block">
+                    {isRTL ? "رابط الـ Webhook للطلبات وتحديث الحالات" : "Primary Orders Webhook URL (Operational)"}
+                  </label>
+                  <input
+                    type="text"
+                    value={tempWebhookUrl}
+                    onChange={(e) => setTempWebhookUrl(e.target.value)}
+                    placeholder="https://your-n8n.cloud/webhook/orders"
+                    className="w-full h-11 rounded-xl border border-gray-200 bg-white dark:bg-gray-900 px-4 text-xs font-semibold outline-none transition-all focus:border-blue-500 dark:border-gray-800/60 dark:text-gray-200"
+                  />
+                  <p className="font-sans text-[10px] text-gray-400 dark:text-gray-200 leading-snug">
+                    {isRTL 
+                      ? "يقوم النظام بإرسال تفاصيل الفاتورة فورياً لهذا الرابط عند تحديث حالة أي شحنة (مثال: من 'قيد المعالجة' إلى 'تم الرفض')."
+                      : "Triggered instantly by the dashboard system when order statuses are toggled/updated in real-time."}
+                  </p>
+                </div>
+
+                {/* Marketing Campaign SMS webhook */}
+                <div className="space-y-1.5 pt-2 border-t border-gray-100/35 dark:border-gray-800/30">
+                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider block">
+                    {isRTL ? "رابط الـ Webhook لحملات الرسائل التسويقية (Bulk SMS)" : "Marketing SMS/WhatsApp Campaign Webhook URL"}
+                  </label>
+                  <input
+                    type="text"
+                    value={tempMarketingWebhookUrl}
+                    onChange={(e) => setTempMarketingWebhookUrl(e.target.value)}
+                    placeholder="https://your-n8n.cloud/webhook/marketing"
+                    className="w-full h-11 rounded-xl border border-gray-200 bg-white dark:bg-gray-900 px-4 text-xs font-semibold outline-none transition-all focus:border-blue-500 dark:border-gray-800/60 dark:text-gray-200"
+                  />
+                  <p className="font-sans text-[10px] text-gray-400 dark:text-gray-200 leading-snug">
+                    {isRTL 
+                      ? "يتم إرسال أرقام الهواتف والرسائل المستهدفة لهذا الرابط عند إطلاق حملة تسويقية ترويجية للعملاء."
+                      : "Receives raw customer arrays and SMS content templates when triggering text campaigns from the Customers tab."}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Error alerts */}
+            {errorText && (
+              <p className="font-sans text-xs font-semibold text-rose-500 animate-pulse text-start">
+                {errorText}
+              </p>
+            )}
+
+            {/* Save Button for Server Settings */}
+            <div className="flex items-center gap-3 justify-end">
+              {saveSuccess && (
+                <span className="font-sans text-xs font-semibold text-emerald-600 dark:text-emerald-400 animate-pulse">
+                  {isRTL ? '🎉 تم حفظ وتحديث معلمات المزامنة والسيرفر بنجاح!' : 'Server & integration settings applied successfully!'}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleSaveServer}
+                disabled={isSaving}
+                className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/15 px-6 text-xs font-bold disabled:opacity-50 transition-all cursor-pointer"
+              >
+                {isSaving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                <span>{t.saveBtn}</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+    </div>
   );
-}
+});
+
+export default SettingsView;

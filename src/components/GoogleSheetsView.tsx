@@ -15,7 +15,9 @@ import {
   ArrowUpDown, 
   Bell, 
   DownloadCloud,
-  Layers
+  Layers,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Order, OrderStatus } from '../types';
@@ -51,6 +53,12 @@ export default function GoogleSheetsView({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<'date' | 'price' | 'customerName'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  
+  // Reset page to 1 on filter/search parameters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter]);
   
   // Auto-Refresh
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -149,6 +157,7 @@ export default function GoogleSheetsView({
     shipped: { ar: 'جاري الشحن', en: 'Shipped', color: 'text-indigo-500 border-indigo-500/20', bgColor: 'bg-indigo-500/10', dot: 'bg-indigo-500' },
     delivered: { ar: 'تم التسليم', en: 'Delivered', color: 'text-emerald-500 border-emerald-500/20', bgColor: 'bg-emerald-500/10', dot: 'bg-emerald-500' },
     cancelled: { ar: 'ملغي', en: 'Cancelled', color: 'text-rose-500 border-rose-500/20', bgColor: 'bg-rose-500/10', dot: 'bg-rose-500' },
+    returned: { ar: 'مرتجع', en: 'Returned', color: 'text-violet-500 border-violet-500/20', bgColor: 'bg-violet-500/10', dot: 'bg-violet-500' },
   };
 
   // Search, Status, and Sort evaluation
@@ -181,6 +190,15 @@ export default function GoogleSheetsView({
     if (compA > compB) return sortOrder === 'asc' ? 1 : -1;
     return 0;
   });
+
+  // Paginated calculations
+  const itemsPerPage = 10;
+  const totalPages = Math.ceil(sortedOrders.length / itemsPerPage);
+  const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages || 1));
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
+  const endIndex = Math.min(startIndex + itemsPerPage, sortedOrders.length);
+
+  const paginatedOrders = sortedOrders.slice(startIndex, endIndex);
 
   const handleSort = (field: 'date' | 'price' | 'customerName') => {
     if (sortField === field) {
@@ -580,7 +598,8 @@ export default function GoogleSheetsView({
           </div>
         ) : (
           /* Dynamic Orders Spreadsheet Table */
-          <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800/30">
+          <>
+            <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800/30">
             <table className="w-full min-w-[700px] border-collapse text-right select-none">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100/80 text-[11px] font-bold text-gray-400 dark:bg-gray-950/45 dark:border-gray-800/80">
@@ -605,7 +624,7 @@ export default function GoogleSheetsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100/50 dark:divide-gray-800/20 text-xs">
-                {sortedOrders.map((order) => {
+                {paginatedOrders.map((order) => {
                   const info = statusLabels[order.status] || statusLabels.new;
                   return (
                     <tr 
@@ -676,6 +695,98 @@ export default function GoogleSheetsView({
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Bar */}
+          {totalPages > 1 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 bg-slate-50/50 dark:bg-zinc-950/25 border-t border-gray-100 dark:border-zinc-800/60 mt-4 rounded-b-2xl">
+              {/* Page Info text */}
+              <div className="text-xs font-bold text-gray-500 dark:text-zinc-400 text-right w-full sm:w-auto">
+                {language === 'ar' ? (
+                  <span>
+                    عرض <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> إلى <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{endIndex}</strong> من أصل <strong className="font-extrabold text-[#0c0f17] dark:text-white">{sortedOrders.length}</strong> طلب
+                  </span>
+                ) : (
+                  <span>
+                    Showing <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> to <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{endIndex}</strong> of <strong className="font-extrabold text-[#0c0f17] dark:text-white">{sortedOrders.length}</strong> orders
+                  </span>
+                )}
+              </div>
+
+              {/* Pagination buttons */}
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                {/* Prev Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={safeCurrentPage === 1}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-850 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={language === 'ar' ? "الصفحة السابقة" : "Previous Page"}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+
+                {/* Page Numbers Block */}
+                {(() => {
+                  const pages: (number | string)[] = [];
+                  if (totalPages <= 5) {
+                    for (let i = 1; i <= totalPages; i++) pages.push(i);
+                  } else {
+                    pages.push(1);
+                    const start = Math.max(2, safeCurrentPage - 1);
+                    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+                    
+                    if (start > 2) {
+                      pages.push('...');
+                    }
+                    for (let i = start; i <= end; i++) {
+                      pages.push(i);
+                    }
+                    if (end < totalPages - 1) {
+                      pages.push('...');
+                    }
+                    pages.push(totalPages);
+                  }
+
+                  return pages.map((page, idx) => {
+                    if (typeof page === 'string') {
+                      return (
+                        <span key={`ell-${idx}`} className="px-1 text-xs text-gray-400 select-none">
+                          ...
+                        </span>
+                      );
+                    }
+                    const isCurrent = page === safeCurrentPage;
+                    return (
+                      <button
+                        key={`page-${page}`}
+                        type="button"
+                        onClick={() => setCurrentPage(page)}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
+                          ${isCurrent 
+                            ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
+                            : 'border-indigo-100 dark:border-zinc-850 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 hover:border-indigo-200'
+                          }`}
+                      >
+                        {page}
+                      </button>
+                    );
+                  });
+                })()}
+
+                {/* Next Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-850 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={language === 'ar' ? "الصفحة التالية" : "Next Page"}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+          </>
         )}
 
         {/* 7. Footer information & External Link */}

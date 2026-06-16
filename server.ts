@@ -152,6 +152,51 @@ function appendApiLog(log: any) {
   saveApiLogs(logs);
 }
 
+const PRODUCTS_DB_PATH = path.join(process.cwd(), "products_db.json");
+const MOVEMENTS_DB_PATH = path.join(process.cwd(), "manual_movements_db.json");
+
+function getProducts() {
+  try {
+    if (!fs.existsSync(PRODUCTS_DB_PATH)) {
+      return [];
+    }
+    const data = fs.readFileSync(PRODUCTS_DB_PATH, "utf-8");
+    return JSON.parse(data);
+  } catch (error) {
+    console.error("Error reading products database:", error);
+    return [];
+  }
+}
+
+function saveProducts(products: any[]) {
+  try {
+    fs.writeFileSync(PRODUCTS_DB_PATH, JSON.stringify(products, null, 2), "utf-8");
+  } catch (error) {
+    console.error("Error saving products database file:", error);
+  }
+}
+
+function getManualMovements() {
+  try {
+    if (!fs.existsSync(MOVEMENTS_DB_PATH)) {
+      return [];
+    }
+    const data = fs.readFileSync(MOVEMENTS_DB_PATH, "utf-8");
+    return JSON.parse(data);
+  } catch (error) {
+    console.error("Error reading manual movements database:", error);
+    return [];
+  }
+}
+
+function saveManualMovements(movements: any[]) {
+  try {
+    fs.writeFileSync(MOVEMENTS_DB_PATH, JSON.stringify(movements, null, 2), "utf-8");
+  } catch (error) {
+    console.error("Error saving manual movements database file:", error);
+  }
+}
+
 const app = express();
 const PORT = 3000;
 
@@ -176,6 +221,116 @@ async function startServer() {
   });
 
   // REST API Endpoints
+
+  // Products REST API
+  app.get(["/api/products", "/api/products/"], (req, res) => {
+    try {
+      const products = getProducts();
+      res.json(products);
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  app.post(["/api/products/sync", "/api/products/sync/"], (req, res) => {
+    try {
+      const syncProducts = req.body;
+      if (Array.isArray(syncProducts)) {
+        saveProducts(syncProducts);
+        res.json({ success: true, count: syncProducts.length });
+      } else {
+        res.status(400).json({ error: true, message: "Expected an array of products" });
+      }
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  app.post(["/api/products", "/api/products/"], (req, res) => {
+    try {
+      const newProduct = req.body;
+      if (!newProduct || !newProduct.name) {
+        return res.status(400).json({ error: true, message: "Product name is required" });
+      }
+      const products = getProducts();
+      products.unshift(newProduct);
+      saveProducts(products);
+      res.status(201).json(newProduct);
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  app.put(["/api/products/:id", "/api/products/:id/"], (req, res) => {
+    try {
+      const { id } = req.params;
+      const updatedProduct = req.body;
+      const products = getProducts();
+      const index = products.findIndex((p: any) => p.id === id);
+      if (index === -1) {
+        return res.status(404).json({ error: true, message: "Product not found" });
+      }
+      products[index] = { ...products[index], ...updatedProduct };
+      saveProducts(products);
+      res.json(products[index]);
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  app.delete(["/api/products/:id", "/api/products/:id/"], (req, res) => {
+    try {
+      const { id } = req.params;
+      const products = getProducts();
+      const filtered = products.filter((p: any) => p.id !== id);
+      if (filtered.length === products.length) {
+        return res.status(404).json({ error: true, message: "Product not found" });
+      }
+      saveProducts(filtered);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  // Manual Movements REST API
+  app.get(["/api/manual-movements", "/api/manual-movements/"], (req, res) => {
+    try {
+      const movements = getManualMovements();
+      res.json(movements);
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  app.post(["/api/manual-movements/sync", "/api/manual-movements/sync/"], (req, res) => {
+    try {
+      const syncMovements = req.body;
+      if (Array.isArray(syncMovements)) {
+        saveManualMovements(syncMovements);
+        res.json({ success: true, count: syncMovements.length });
+      } else {
+        res.status(400).json({ error: true, message: "Expected an array of movements" });
+      }
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
+
+  app.post(["/api/manual-movements", "/api/manual-movements/"], (req, res) => {
+    try {
+      const newMove = req.body;
+      if (!newMove) {
+        return res.status(400).json({ error: true, message: "Movement body is required" });
+      }
+      const movements = getManualMovements();
+      movements.unshift(newMove);
+      saveManualMovements(movements);
+      res.status(201).json(newMove);
+    } catch (e: any) {
+      res.status(500).json({ error: true, message: e.message });
+    }
+  });
 
   // 1. Get all orders
   app.get(["/api/orders", "/api/orders/"], (req, res) => {

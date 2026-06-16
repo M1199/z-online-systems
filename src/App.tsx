@@ -1,23 +1,24 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { translations } from './translations';
 import { dbClient as database } from './dbClient';
-import { Order, OrderStatus, NotificationItem } from './types';
+import { Order, OrderStatus, NotificationItem, Product } from './types';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import StatsCards from './components/StatsCards';
 import OrdersTable from './components/OrdersTable';
 import ErrorBoundary from './components/ErrorBoundary';
 import LoginView from './components/LoginView';
+import ConfirmDeleteModal from './components/ConfirmDeleteModal';
 
-// Lazy load non-critical view screens for fast initial page load and code splitting
-const ReportsView = lazy(() => import('./components/ReportsView'));
-const CustomersView = lazy(() => import('./components/CustomersView'));
-const SettingsView = lazy(() => import('./components/SettingsView'));
-const CloudDatabaseView = lazy(() => import('./components/CloudDatabaseView'));
+import ReportsView from './components/ReportsView';
+import CustomersView from './components/CustomersView';
+import ProductsView from './components/ProductsView';
+import SettingsView from './components/SettingsView';
+import CloudDatabaseView from './components/CloudDatabaseView';
 
 import WebhookLogger, { WebhookLog } from './components/WebhookLogger';
 import GoogleSheetsView from './components/GoogleSheetsView';
-import { AlertCircle, CheckCircle2, RefreshCw, Calendar, Clock } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw, Calendar, Clock, Zap } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // Normalize incoming Database columns defensively to fit system types
@@ -42,6 +43,68 @@ const mapDatabaseRow = (row: any): Order => {
     order_summary: row.order_summary || ''
   };
 };
+
+// Map TypeScript product model to database row columns defensively
+const mapProductToDb = (p: any) => ({
+  id: p.id,
+  name: p.name,
+  sku: p.sku || `SKU-${Math.floor(1000 + Math.random() * 9000).toString()}`,
+  price: Number(p.price || 0),
+  wholesale_price: Number(p.wholesalePrice || p.wholesale_price || 0),
+  retail_price: Number(p.retailPrice || p.retail_price || 0),
+  stock: Number(p.stock || 0),
+  min_stock: Number(p.minStock || p.min_stock || 0),
+  category_ar: p.categoryAr || p.category_ar || '',
+  category_en: p.categoryEn || p.category_en || '',
+  image_url: p.image || p.image_url || null
+});
+
+// Map database row columns back to TypeScript Product structure
+const mapDbToProduct = (row: any): Product => ({
+  id: row.id ? String(row.id) : `prod-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+  name: row.name || row.product_name || 'منتج غير مسمى',
+  sku: row.sku || `SKU-${Math.floor(1000 + Math.random() * 9000).toString()}`,
+  price: Number(row.retail_price !== undefined ? row.retail_price : (row.price || 0)),
+  wholesalePrice: Number(row.wholesale_price !== undefined ? row.wholesale_price : (row.wholesalePrice || 0)),
+  retailPrice: Number(row.retail_price !== undefined ? row.retail_price : (row.retailPrice || 0)),
+  stock: Number(row.stock || 0),
+  minStock: Number(row.min_stock !== undefined ? row.min_stock : (row.minStock || 10)),
+  categoryAr: row.category_ar || row.categoryAr || 'عام',
+  categoryEn: row.category_en || row.categoryEn || 'General',
+  image: row.image_url || row.image || undefined
+});
+
+// Map movement to Db structure defensively
+const mapMovementToDb = (m: any) => ({
+  id: m.id,
+  product_name: m.productName || m.product_name || '',
+  sku: m.sku || '',
+  wholesale_price: Number(m.wholesalePrice || m.wholesale_price || 0),
+  retail_price: Number(m.retailPrice || m.retail_price || 0),
+  date: m.date || new Date().toLocaleString('ar-EG', { hour12: true }),
+  raw_date: m.rawDate || m.raw_date || new Date().toISOString(),
+  quantity: Number(m.quantity || 0),
+  type: m.type || 'manual',
+  text_ar: m.textAr || m.text_ar || '',
+  text_en: m.textEn || m.text_en || '',
+  badge_color: m.badgeColor || m.badge_color || ''
+});
+
+// Map Db schema row back to local app structural movement history representation
+const mapDbToMovement = (row: any) => ({
+  id: row.id ? String(row.id) : `move-${Date.now()}`,
+  productName: row.product_title || row.product_name || row.productName || '',
+  sku: row.sku || '',
+  wholesalePrice: Number(row.wholesale_price !== undefined ? row.wholesale_price : (row.wholesalePrice || 0)),
+  retailPrice: Number(row.retail_price !== undefined ? row.retail_price : (row.retailPrice || 0)),
+  date: row.date || new Date(row.raw_date || row.created_at || Date.now()).toLocaleString(),
+  rawDate: row.raw_date || row.rawDate || row.created_at || new Date().toISOString(),
+  quantity: Number(row.quantity || 0),
+  type: row.type || 'manual',
+  textAr: row.text_ar || row.textAr || '',
+  textEn: row.text_en || row.textEn || '',
+  badgeColor: row.badge_color || row.badgeColor || ''
+});
 
 // Generates a light browser-compliant notifier chime audio tone using the AudioContext API directly
 function playElegantChime() {
@@ -101,20 +164,50 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (localStorage.getItem('theme') as 'light' | 'dark') || 'light';
   });
-  const [activeTab, setActiveTab ] = useState<'orders' | 'reports' | 'customers' | 'settings'>('orders');
+  const [activeTab, setActiveTab ] = useState<'orders' | 'reports' | 'customers' | 'settings' | 'products'>('orders');
   const [searchQuery, setSearchQuery] = useState('');
   const [dataSource, setDataSource] = useState<'local' | 'sheets' | 'supabase'>(() => {
     return (localStorage.getItem('dataSource') as any) || 'supabase';
   });
   
   const [orders, setOrders] = useState<Order[]>([]);
+  const [manualMovements, setManualMovements] = useState<any[]>(() => {
+    try {
+      const saved = localStorage.getItem('localManualMovements');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem('localManualMovements', JSON.stringify(manualMovements));
+
+    // Save/backup to server-side database file
+    const syncMovementsToServer = async () => {
+      try {
+        await fetch('/api/manual-movements/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(manualMovements)
+        });
+      } catch (e) {
+        console.warn("Could not backup movements to Express server database:", e);
+      }
+    };
+    if (manualMovements.length > 0) {
+      syncMovementsToServer();
+    }
+  }, [manualMovements]);
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [webhookUrl, setWebhookUrl] = useState(() => {
     const saved = localStorage.getItem('webhookUrl');
-    if (!saved || saved.includes('datamassag')) {
-      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+    // Also migrates away if it's the old test URL or empty or old datamassag
+    if (!saved || saved.includes('datamassag') || saved.includes('webhook-test')) {
+      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
       localStorage.setItem('webhookUrl', defaultWebhook);
       return defaultWebhook;
     }
@@ -139,8 +232,9 @@ export default function App() {
   });
   const [marketingWebhookUrl, setMarketingWebhookUrl] = useState(() => {
     const saved = localStorage.getItem('marketingWebhookUrl');
-    if (!saved || saved.includes('datamassag')) {
-      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+    // Also migrates away if it's the old test URL or empty or old datamassag
+    if (!saved || saved.includes('datamassag') || saved.includes('webhook-test')) {
+      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
       localStorage.setItem('marketingWebhookUrl', defaultWebhook);
       return defaultWebhook;
     }
@@ -155,15 +249,18 @@ export default function App() {
     return localStorage.getItem('supabaseKey') || defaultKey;
   });
 
-  // Automatically migrate connection settings to the user's explicit Supabase values and clean up any stale datamassag webhooks
+  // Automatically migrate connection settings to the user's explicit Supabase values and clean up any stale or test webhooks
   useEffect(() => {
     const currentStoredUrl = localStorage.getItem('supabaseUrl');
     const isOldOrEmpty = !currentStoredUrl || currentStoredUrl.includes('nyijjorepefyrqpxyvfv') || currentStoredUrl === '';
     
     const storedWebhook = localStorage.getItem('webhookUrl');
     const storedMarketingWebhook = localStorage.getItem('marketingWebhookUrl');
-    const hasBadWebhook = (storedWebhook && storedWebhook.includes('datamassag')) || 
-                          (storedMarketingWebhook && storedMarketingWebhook.includes('datamassag'));
+    const hasBadWebhook = !storedWebhook || !storedMarketingWebhook ||
+                          storedWebhook.includes('datamassag') || 
+                          storedWebhook.includes('webhook-test') ||
+                          storedMarketingWebhook.includes('datamassag') ||
+                          storedMarketingWebhook.includes('webhook-test');
 
     if (isOldOrEmpty || hasBadWebhook) {
       if (isOldOrEmpty) {
@@ -181,7 +278,7 @@ export default function App() {
         setSupabaseKey(defaultKey);
       }
 
-      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
       localStorage.setItem('marketingWebhookUrl', defaultWebhook);
       localStorage.setItem('webhookUrl', defaultWebhook);
       setMarketingWebhookUrl(defaultWebhook);
@@ -215,6 +312,148 @@ export default function App() {
     localStorage.removeItem('isAuthenticated');
     setIsAuthenticated(false);
   };
+
+  // --- WEBHOOK DIAGNOSTIC STATS ENGINE ---
+  const [primaryDiag, setPrimaryDiag] = useState<{
+    status: 'checking' | 'active' | 'blocked' | 'idle';
+    reason: 'ok' | 'blocked_cors' | 'blocked_dns_or_offline' | 'unregistered_44' | 'error';
+    errorDetails?: string;
+    lastChecked?: string;
+  }>({ status: 'idle', reason: 'ok' });
+
+  const [marketingDiag, setMarketingDiag] = useState<{
+    status: 'checking' | 'active' | 'blocked' | 'idle';
+    reason: 'ok' | 'blocked_cors' | 'blocked_dns_or_offline' | 'unregistered_44' | 'error';
+    errorDetails?: string;
+    lastChecked?: string;
+  }>({ status: 'idle', reason: 'ok' });
+
+  const [isDiagExpanded, setIsDiagExpanded] = useState(false);
+
+  const runWebhookDiagnostics = async (url: string, isMarketing: boolean) => {
+    if (!url || typeof url !== 'string') return;
+    const setDiag = isMarketing ? setMarketingDiag : setPrimaryDiag;
+    setDiag(prev => ({ ...prev, status: 'checking' }));
+
+    let directSuccess = false;
+    let directErrorMsg = '';
+
+    // 1. Primary Direct browser fetch
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
+
+      const directRes = await fetch(url, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ testPing: true, timestamp: Date.now() }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+
+      if (directRes.status === 404) {
+        setDiag({
+          status: 'blocked',
+          reason: 'unregistered_44',
+          errorDetails: language === 'ar' 
+            ? 'خطأ 404 لم يتم العثور على الرابط: هذا يعني أن موقع n8n يعمل ولكن هذا المسار بالذات غير متوفر أو غير مفعل. تأكد من تفعيل مسار العمل (Activate) والضغط على Listen.'
+            : 'Endpoint responded with 404 Not Found. This means n8n exists, but this specific path/workflow is deactivated, or the webhook was not registered. Click "Listen for test event" or Activate your workflow in n8n.',
+          lastChecked: new Date().toLocaleTimeString()
+        });
+        return;
+      }
+
+      if (directRes.ok) {
+        directSuccess = true;
+      } else {
+        directErrorMsg = `HTTP Error Code: ${directRes.status} ${directRes.statusText}`;
+      }
+    } catch (err: any) {
+      directErrorMsg = err.message || 'Network error';
+      if (err.name === 'AbortError') {
+        directErrorMsg = 'Direct connection threshold timed out (6 seconds).';
+      }
+    }
+
+    // 2. Fallback backend server proxy request (Bypasses Browser CORS completely)
+    try {
+      const proxyRes = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: url,
+          method: 'POST',
+          payload: { testPing: true, timestamp: Date.now() }
+        })
+      });
+
+      const proxyData = await proxyRes.json();
+
+      if (proxyRes.ok && proxyData.success) {
+        if (directSuccess) {
+          setDiag({
+            status: 'active',
+            reason: 'ok',
+            lastChecked: new Date().toLocaleTimeString()
+          });
+        } else {
+          setDiag({
+            status: 'active',
+            reason: 'blocked_cors',
+            errorDetails: language === 'ar'
+              ? `السيرفر الخارجي يتصل بالويب هوك بنجاح. المتصفح قام بحظر الطلب المباشر بسبب قيود الحماية CORS: ${directErrorMsg}. إرسال الطلبات في لوحة العمل آمن تماماً وسليم!`
+              : `The server proxy bypasses this and connects successfully. Direct browser fetch failed due to CORS restriction: ${directErrorMsg}. Dashboard operations are fully secure!`,
+            lastChecked: new Date().toLocaleTimeString()
+          });
+        }
+      } else {
+        const responseStatus = proxyData.status;
+        if (responseStatus === 404) {
+          setDiag({
+            status: 'blocked',
+            reason: 'unregistered_44',
+            errorDetails: language === 'ar'
+              ? 'الويب هوك المحدد غير مسجل في لوحة n8n (HTTP 404). اضغط على زر "Listen for test event" أو قم بتفعيل مسار العمل (Activate) والتشغيل التجريبي.'
+              : 'The specific webhook is not registered in n8n (HTTP 404). Click on "Listen for test event" or Activate the workflow.',
+            lastChecked: new Date().toLocaleTimeString()
+          });
+        } else {
+          setDiag({
+            status: 'blocked',
+            reason: 'blocked_dns_or_offline',
+            errorDetails: language === 'ar'
+              ? `غير قادر على الوصول: السيرفر واجه خطأ ${responseStatus || 'لا يوجد'}. المتصفح: ${directErrorMsg}.`
+              : `Unreachable: Server returned error ${responseStatus || 'None'}. Browser: ${directErrorMsg}.`,
+            lastChecked: new Date().toLocaleTimeString()
+          });
+        }
+      }
+    } catch (proxyErr: any) {
+      setDiag({
+        status: 'blocked',
+        reason: 'blocked_dns_or_offline',
+        errorDetails: language === 'ar'
+          ? `فشل في الاتصال بموقع الويب هوك والسفارة. المتصفح: ${directErrorMsg}. السيرفر: ${proxyErr.message}`
+          : `DNS Failure / Webhook Offline. Direct browser failed: ${directErrorMsg}. Proxy failed: ${proxyErr.message}`,
+        lastChecked: new Date().toLocaleTimeString()
+      });
+    }
+  };
+
+  // Run diagnostics automatically on start or URL changes
+  useEffect(() => {
+    if (webhookUrl) {
+      runWebhookDiagnostics(webhookUrl, false);
+    }
+  }, [webhookUrl, language]);
+
+  useEffect(() => {
+    if (marketingWebhookUrl) {
+      runWebhookDiagnostics(marketingWebhookUrl, true);
+    }
+  }, [marketingWebhookUrl, language]);
+  
   
   const [notifications, setNotifications] = useState<NotificationItem[]>([
     {
@@ -288,8 +527,457 @@ export default function App() {
   // Custom toast notification states
   const [toastMessage, setToastMessage] = useState<{ ar: string; en: string } | null>(null);
 
+  // Confirm delete modal state
+  const [deleteConfirmationState, setDeleteConfirmationState] = useState<{
+    isOpen: boolean;
+    orderId: string;
+    customerName?: string;
+    orderDate?: string;
+    totalPrice?: number | string;
+  } | null>(null);
+
   // Real-time active clock & calendar date state
   const [currentTime, setCurrentTime] = useState(new Date());
+
+  // Local products state initialization and auto catalog builder
+  const [products, setProducts] = useState<Product[]>(() => {
+    try {
+      const saved = localStorage.getItem('localProducts');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.error("Failed loading local stock products:", e);
+    }
+    
+    // Fallback baseline products directory
+    return [
+      {
+        id: 'prod-1',
+        name: "قلم ذكي للشاشات بلوتوث",
+        sku: "SMART-PEN-01",
+        price: 750,
+        wholesalePrice: 480,
+        retailPrice: 750,
+        stock: 45,
+        minStock: 10,
+        categoryAr: "إلكترونيات",
+        categoryEn: "Electronics"
+      },
+      {
+        id: 'prod-2',
+        name: "حقيبة سفر مقاومة للماء",
+        sku: "WATER-BAG-02",
+        price: 2990,
+        wholesalePrice: 1950,
+        retailPrice: 2990,
+        stock: 12,
+        minStock: 5,
+        categoryAr: "حقائب ومستلزمات سفر",
+        categoryEn: "Bags & Travel"
+      },
+      {
+        id: 'prod-3',
+        name: "كاميرا مراقبة ذكية لاسلكية",
+        sku: "SMART-CAM-03",
+        price: 1650,
+        wholesalePrice: 1100,
+        retailPrice: 1650,
+        stock: 8,
+        minStock: 5,
+        categoryAr: "أمان ذكي",
+        categoryEn: "Smart Security"
+      },
+      {
+        id: 'prod-4',
+        name: "ماكينة قهوة إسبريسو محمولة",
+        sku: "COFFEE-PM-04",
+        price: 3200,
+        wholesalePrice: 2100,
+        retailPrice: 3200,
+        stock: 3,
+        minStock: 5,
+        categoryAr: "أجهزة منزلية",
+        categoryEn: "Home Appliances"
+      },
+      {
+        id: 'prod-5',
+        name: "وسادة ميموري فوم طبية عالية الجودة",
+        sku: "MEM-PILLOW-05",
+        price: 850,
+        wholesalePrice: 520,
+        retailPrice: 850,
+        stock: 60,
+        minStock: 15,
+        categoryAr: "مستلزمات منزلية",
+        categoryEn: "Home Goods"
+      },
+      {
+        id: 'prod-6',
+        name: "باور بانك 20,000 مللي أمبير بقوة 100 وات",
+        sku: "POWER-BANK-06",
+        price: 1450,
+        wholesalePrice: 950,
+        retailPrice: 1450,
+        stock: 110,
+        minStock: 20,
+        categoryAr: "شواحن وبطاريات",
+        categoryEn: "Chargers & Power"
+      }
+    ];
+  });
+
+  // Track which order status changes have already triggered inventory deductions to prevent duplicate/accidental counts
+  const [deductedOrderIds, setDeductedOrderIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('deductedOrderIds');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Persist products list
+  useEffect(() => {
+    localStorage.setItem('localProducts', JSON.stringify(products));
+
+    // Save/backup to server-side database file
+    const syncProductsToServer = async () => {
+      try {
+        await fetch('/api/products/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(products)
+        });
+      } catch (e) {
+        console.warn("Could not backup products to Express server database:", e);
+      }
+    };
+    if (products.length > 0) {
+      syncProductsToServer();
+    }
+  }, [products]);
+
+  // Persist deducted order list
+  useEffect(() => {
+    localStorage.setItem('deductedOrderIds', JSON.stringify(deductedOrderIds));
+  }, [deductedOrderIds]);
+
+  // Sync automatic inventory deductions when order status is updated to 'shipped' or 'delivered'
+  useEffect(() => {
+    if (!orders || orders.length === 0) return;
+
+    let modified = false;
+    let nextProducts = [...products];
+    let nextDeducted = [...deductedOrderIds];
+
+    orders.forEach(order => {
+      const isDeducted = nextDeducted.includes(order.id);
+      const isDeductible = order.status === 'shipped' || order.status === 'delivered';
+      const qty = order.quantity || 1;
+
+      if (isDeductible && !isDeducted) {
+        // Find product index (flexible matching)
+        const pIdx = nextProducts.findIndex(p => p.name.trim().toLowerCase() === (order.product || '').trim().toLowerCase());
+        if (pIdx !== -1) {
+          nextProducts[pIdx] = {
+            ...nextProducts[pIdx],
+            stock: Math.max(0, nextProducts[pIdx].stock - qty)
+          };
+          modified = true;
+          
+          // Dispatch notification warning about low stock
+          const updatedStock = nextProducts[pIdx].stock;
+          if (updatedStock <= nextProducts[pIdx].minStock) {
+            const notifTextAr = `⚠️ تنبيه بقرب نفاذ المخزون: المنتج "${nextProducts[pIdx].name}" المتبقي منه هو ${updatedStock} قطعة فقط!`;
+            const notifTextEn = `⚠️ Low Stock Alert: Product "${nextProducts[pIdx].name}" is running low. Only ${updatedStock} pcs left!`;
+            const lowNotif: NotificationItem = {
+              id: `notif-stock-warning-${Date.now()}-${nextProducts[pIdx].id}`,
+              textAr: notifTextAr,
+              textEn: notifTextEn,
+              timeAr: 'قبل قليل',
+              timeEn: 'Just now',
+              read: false,
+              type: 'warning'
+            };
+            setNotifications(prev => [lowNotif, ...prev]);
+          }
+        } else {
+          // Dyn category builder
+          const newP: Product = {
+            id: `prod-dyn-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            name: order.product || 'منتج مجهول',
+            sku: `SKU-${order.product?.slice(0, 3).toUpperCase() || 'UNK'}-${Math.floor(100+Math.random()*900)}`,
+            price: order.price || 0,
+            wholesalePrice: Math.round((order.price || 100) * 0.7),
+            retailPrice: order.price || 0,
+            stock: Math.max(0, 49),
+            minStock: 10,
+            categoryAr: "عام",
+            categoryEn: "General"
+          };
+          nextProducts.push(newP);
+          modified = true;
+        }
+        setToastMessage({
+          ar: `📦 تم خصم قطعة من المنتج "${order.product || 'المنتج'}" تلقائياً من مخزونك لتحديث حالته !`,
+          en: `📦 Deducted 1 piece of "${order.product || 'product'}" because of status transition !`
+        });
+        setTimeout(() => setToastMessage(null), 3000);
+        nextDeducted.push(order.id);
+      } 
+      else if (!isDeductible && isDeducted) {
+        // Refund inventory items because status shifted back
+        const pIdx = nextProducts.findIndex(p => p.name.trim().toLowerCase() === (order.product || '').trim().toLowerCase());
+        if (pIdx !== -1) {
+          nextProducts[pIdx] = {
+            ...nextProducts[pIdx],
+            stock: nextProducts[pIdx].stock + qty
+          };
+          modified = true;
+        }
+        nextDeducted = nextDeducted.filter(id => id !== order.id);
+      }
+    });
+
+    // Check if any previously deducted orders were deleted
+    const currentOrderIds = new Set(orders.map(o => o.id));
+    const prunedDeducted = nextDeducted.filter(id => currentOrderIds.has(id));
+    if (prunedDeducted.length !== nextDeducted.length) {
+      nextDeducted = prunedDeducted;
+      modified = true;
+    }
+
+    if (modified) {
+      setProducts(nextProducts);
+      setDeductedOrderIds(nextDeducted);
+    }
+  }, [orders]);
+
+  // Actions for products addition, edits, and deletions
+  const handleDatabaseError = (err: any, actionAr: string, actionEn: string) => {
+    console.error(`Database error during [${actionEn}]:`, err);
+    let arMsg = `⚠️ فشل ${actionAr}: ${err.message || 'خطأ غير معروف في الاتصال بقاعدة البيانات السحابية'}`;
+    let enMsg = `⚠️ Failed to ${actionEn}: ${err.message || 'Unknown network error'}`;
+
+    if (err.message && err.message.toLowerCase().includes('relation') && err.message.toLowerCase().includes('not exist')) {
+      arMsg = `⚠️ جدول المنتجات غير موجود في سوبابيس! يرجى تشغيل كود SQL المتاح في صفحة "المنتجات والمستودع" لإنشاء جدول "products" في لوحة تحكم Supabase SQL Editor.`;
+      enMsg = `⚠️ Table "products" does not exist in your Supabase database! Please run the SQL schema script provided in the "Products & Inventory" tab inside your Supabase dashboard SQL Editor.`;
+    } else if (err.message && err.message.toLowerCase().includes('row-level security')) {
+      arMsg = `⚠️ خطأ في صلاحيات الأمان (RLS)! تم تفعيل RLS على جدول المنتجات في سوبابيس دون كتابة سياسة سماح بالكتابة والاستقطاع. يرجى إيقاف RLS للجدول مؤقتاً أو تفعيل سياسة سماح للجميع (INSERT / UPDATE).`;
+      enMsg = `⚠️ Row-level security (RLS) policy violation! Please disable RLS for the "products" table in Supabase or add a policy that allows INSERT/UPDATE queries.`;
+    } else if (err.code === 'P0001' || (err.message && err.message.toLowerCase().includes('null value in column'))) {
+      arMsg = `⚠️ حقل مطلوب مفقود أو خطأ مطابقة الأعمدة في قاعدة البيانات! يرجى التحقق من مطابقة الجدول لمخطط المنتجات.`;
+      enMsg = `⚠️ Null values constraint or schema column mismatch! Please check that your products table columns comply with the required design layout.`;
+    }
+
+    setToastMessage({ ar: arMsg, en: enMsg });
+    // Keep warning on screen for 10 seconds to allow the user to read/debug
+    setTimeout(() => setToastMessage(null), 10000);
+  };
+
+  const handleAddProduct = async (newP: Omit<Product, 'id'>) => {
+    const productItem: Product = {
+      ...newP,
+      id: `prod-${Date.now()}`
+    };
+    
+    // Record initial stock if quantity is greater than 0
+    let initialMove: any = null;
+    if (productItem.stock > 0) {
+      initialMove = {
+        id: `manual-init-${Date.now()}`,
+        productName: productItem.name,
+        sku: productItem.sku,
+        wholesalePrice: productItem.wholesalePrice || 0,
+        retailPrice: productItem.price || 0,
+        date: new Date().toLocaleString('ar-EG', { hour12: true }),
+        rawDate: new Date().toISOString(),
+        quantity: productItem.stock,
+        type: 'refund' as const, // acts as positive added stock (+)
+        textAr: `إضافة منتج جديد - تسوية رصيد أول المدة للمستودع`,
+        textEn: `New Product Added - Opening warehouse initial stock balance`,
+        badgeColor: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/20'
+      };
+    }
+
+    // Direct insert to Supabase cloud database
+    if (dataSource === 'supabase') {
+      try {
+        setToastMessage({
+          ar: `⏳ جاري حفظ المنتج "${productItem.name}" في قاعدة البيانات السحابية...`,
+          en: `⏳ Registering product "${productItem.name}" in cloud datastore...`
+        });
+
+        const { error: dbError } = await database
+          .from('products')
+          .insert([mapProductToDb(productItem)]);
+
+        if (dbError) throw dbError;
+
+        if (initialMove) {
+          try {
+            // Try inserting movement into manual_movements
+            const { error: moveErr } = await database
+              .from('manual_movements')
+              .insert([mapMovementToDb(initialMove)]);
+
+            if (moveErr) {
+              // Try inventory_history fallback table if they used that schema
+              const histRow = {
+                product_id: productItem.id,
+                movement_type: 'manual',
+                quantity: productItem.stock,
+                note: `رصيد أول المدة - ${productItem.name}`
+              };
+              await database.from('inventory_history').insert([histRow]);
+            }
+          } catch (err2) {
+            console.warn("Could not record initial stock movement to Supabase database:", err2);
+          }
+        }
+
+        // Successfully saved on the cloud - add to React state
+        setProducts(prev => [productItem, ...prev]);
+        if (initialMove) {
+          setManualMovements(prev => [initialMove, ...prev]);
+        }
+
+        setToastMessage({
+          ar: `🎉 تم حفظ وإضافة المنتج "${newP.name}" بنجاح في قاعدة البيانات السحابية !`,
+          en: `🎉 Product "${newP.name}" successfully registered and synchronized on the cloud !`
+        });
+        setTimeout(() => setToastMessage(null), 3500);
+
+      } catch (err: any) {
+        handleDatabaseError(err, `إضافة المنتج "${newP.name}"`, `register product "${newP.name}"`);
+      }
+    } else {
+      // Standard local JSON-Express mode
+      setProducts(prev => [productItem, ...prev]);
+      if (initialMove) {
+        setManualMovements(prev => [initialMove, ...prev]);
+      }
+      setToastMessage({
+        ar: `🎉 تم إضافة المنتج "${newP.name}" بنجاح إلى المستودع (محلياً) !`,
+        en: `🎉 Product "${newP.name}" registered in local store successfully !`
+      });
+      setTimeout(() => setToastMessage(null), 3000);
+    }
+  };
+
+  const handleUpdateProduct = async (updatedP: Product) => {
+    if (dataSource === 'supabase') {
+      try {
+        setToastMessage({
+          ar: `⏳ جاري تعديل المنتج في السحابة...`,
+          en: `⏳ Synchronizing product edit on database...`
+        });
+
+        const { error: dbError } = await database
+          .from('products')
+          .update(mapProductToDb(updatedP))
+          .eq('id', updatedP.id);
+
+        if (dbError) throw dbError;
+
+        // Apply local update only on successful cloud write
+        setProducts(prev => prev.map(p => p.id === updatedP.id ? updatedP : p));
+
+        setToastMessage({
+          ar: `✓ تم تعديل بيانات المنتج "${updatedP.name}" وحفظ التغييرات بنجاح !`,
+          en: `✓ Product "${updatedP.name}" parameters saved successfully !`
+        });
+        setTimeout(() => setToastMessage(null), 3000);
+
+      } catch (err: any) {
+        handleDatabaseError(err, `تعديل المنتج "${updatedP.name}"`, `update product "${updatedP.name}"`);
+      }
+    } else {
+      // Local mode
+      setProducts(prev => prev.map(p => p.id === updatedP.id ? updatedP : p));
+      setToastMessage({
+        ar: `✓ تم تعديل بيانات المنتج "${updatedP.name}" وحفظ التغييرات بنجاح !`,
+        en: `✓ Product "${updatedP.name}" parameters saved successfully !`
+      });
+      setTimeout(() => setToastMessage(null), 3000);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    const item = products.find(p => p.id === productId);
+    
+    if (dataSource === 'supabase') {
+      try {
+        setToastMessage({
+          ar: `⏳ جاري حذف المنتج من السحابة...`,
+          en: `⏳ Deleting product from cloud ledger...`
+        });
+
+        const { error: dbError } = await database
+          .from('products')
+          .delete()
+          .eq('id', productId);
+
+        if (dbError) throw dbError;
+
+        // Apply local state deletion
+        setProducts(prev => prev.filter(p => p.id !== productId));
+        
+        if (item) {
+          setToastMessage({
+            ar: `🗑️ تم مسح المنتج "${item.name}" نهائياً من دليل المستودع !`,
+            en: `🗑️ Product "${item.name}" completely deleted from catalog !`
+          });
+          setTimeout(() => setToastMessage(null), 3000);
+        }
+
+      } catch (err: any) {
+        handleDatabaseError(err, `حذف المنتج`, `delete product`);
+      }
+    } else {
+      // Local mode
+      setProducts(prev => prev.filter(p => p.id !== productId));
+      if (item) {
+        setToastMessage({
+          ar: `🗑️ تم مسح المنتج "${item.name}" نهائياً من دليل المستودع !`,
+          en: `🗑️ Product "${item.name}" completely deleted from catalog !`
+        });
+        setTimeout(() => setToastMessage(null), 3000);
+      }
+    }
+  };
+
+  const handleAddManualMovement = async (move: any) => {
+    if (dataSource === 'supabase') {
+      try {
+        const { error: dbError } = await database
+          .from('manual_movements')
+          .insert([mapMovementToDb(move)]);
+        
+        if (dbError) {
+          // Fallback to inventory_history table check
+          const productObj = products.find(p => p.sku === move.sku || p.name === move.productName);
+          const histRow = {
+            product_id: productObj ? productObj.id : null,
+            movement_type: move.quantity > 0 ? 'refund' : 'deduction',
+            quantity: Math.abs(move.quantity || 0),
+            note: move.textAr || move.textEn || 'حركة مستودع يدوية'
+          };
+          await database.from('inventory_history').insert([histRow]);
+        }
+
+        // Add to state
+        setManualMovements(prev => [move, ...prev]);
+
+      } catch (err: any) {
+        console.warn("Could not write manual movement to Supabase cloud database:", err);
+        // Fallback save locally anyway
+        setManualMovements(prev => [move, ...prev]);
+      }
+    } else {
+      // Local mode
+      setManualMovements(prev => [move, ...prev]);
+    }
+  };
 
   useEffect(() => {
     const tInterval = setInterval(() => {
@@ -380,6 +1068,220 @@ export default function App() {
     };
     loadLogs();
   }, [language, dataSource, supabaseUrl, supabaseKey]);
+
+  // Startup loader & matching server synchronization for products and manual-movements
+  useEffect(() => {
+    const syncBackendInventory = async () => {
+      if (dataSource === 'supabase') {
+        try {
+          const { data: dbProducts, error: prodErr } = await database
+            .from('products')
+            .select('*')
+            .order('created_at', { ascending: false });
+
+          if (prodErr) throw prodErr;
+
+          if (dbProducts && dbProducts.length > 0) {
+            const mapped = dbProducts.map(mapDbToProduct);
+            setProducts(mapped);
+            // Backup to local express server as secondary backup
+            await fetch('/api/products/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(mapped)
+            });
+          } else {
+            // Seed Empty Supabase database with local products state list
+            const seeded = products.map(mapProductToDb);
+            await database.from('products').insert(seeded);
+          }
+        } catch (err) {
+          console.warn("Could not load products from Supabase, falling back to local Express fallback:", err);
+          try {
+            const prodRes = await fetch('/api/products');
+            if (prodRes.ok) {
+              const prodData = await prodRes.json();
+              if (Array.isArray(prodData) && prodData.length > 0) {
+                setProducts(prodData);
+              }
+            }
+          } catch (e2) {
+            console.error("Local express fallback load failed:", e2);
+          }
+        }
+
+        try {
+          const { data: dbMovements, error: moveErr } = await database
+            .from('manual_movements')
+            .select('*')
+            .order('raw_date', { ascending: false });
+
+          if (moveErr) throw moveErr;
+
+          if (dbMovements && dbMovements.length > 0) {
+            const mapped = dbMovements.map(mapDbToMovement);
+            setManualMovements(mapped);
+            // Backup to local express server
+            await fetch('/api/manual-movements/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(mapped)
+            });
+          } else if (manualMovements.length > 0) {
+            // Seed Empty Supabase manual_movements
+            const seededMovements = manualMovements.map(mapMovementToDb);
+            await database.from('manual_movements').insert(seededMovements);
+          }
+        } catch (err) {
+          console.warn("Could not load movements from Supabase, falling back to local Express fallback:", err);
+          try {
+            const moveRes = await fetch('/api/manual-movements');
+            if (moveRes.ok) {
+              const moveData = await moveRes.json();
+              if (Array.isArray(moveData) && moveData.length > 0) {
+                setManualMovements(moveData);
+              }
+            }
+          } catch (e2) {
+            console.error("Local express fallback movements failed:", e2);
+          }
+        }
+      } else {
+        // Standard Local / Express JSON mode
+        try {
+          const prodRes = await fetch('/api/products');
+          if (prodRes.ok) {
+            const prodData = await prodRes.json();
+            if (Array.isArray(prodData) && prodData.length > 0) {
+              setProducts(prodData);
+            } else {
+              // Empty server products database, back up our state list
+              await fetch('/api/products/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(products)
+              });
+            }
+          }
+        } catch (e) {
+          console.error("Failed to sync backend products:", e);
+        }
+
+        try {
+          const moveRes = await fetch('/api/manual-movements');
+          if (moveRes.ok) {
+            const moveData = await moveRes.json();
+            if (Array.isArray(moveData) && moveData.length > 0) {
+              setManualMovements(moveData);
+            } else if (manualMovements.length > 0) {
+              // Backup client history logs to empty server DB file
+              await fetch('/api/manual-movements/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(manualMovements)
+              });
+            }
+          }
+        } catch (e) {
+          console.error("Failed to sync backend manual movements:", e);
+        }
+      }
+    };
+    syncBackendInventory();
+  }, [dataSource, supabaseUrl, supabaseKey]);
+
+  // Real-time synchronization subscription for products, manual_movements, and orders from Supabase
+  useEffect(() => {
+    if (dataSource !== 'supabase') return;
+
+    let active = true;
+    let channel: any = null;
+
+    try {
+      channel = database
+        .channel('supabase_realtime_sync')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'products' },
+          (payload: any) => {
+            if (!active) return;
+            const { eventType, new: newRow, old: oldRow } = payload;
+            console.log('Realtime product change event:', eventType, payload);
+            
+            if (eventType === 'INSERT') {
+              const item = mapDbToProduct(newRow);
+              setProducts(prev => {
+                if (prev.some(p => p.id === item.id)) return prev;
+                return [item, ...prev];
+              });
+            } else if (eventType === 'UPDATE') {
+              const item = mapDbToProduct(newRow);
+              setProducts(prev => prev.map(p => p.id === item.id ? item : p));
+            } else if (eventType === 'DELETE') {
+              setProducts(prev => prev.filter(p => p.id !== oldRow.id));
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'manual_movements' },
+          (payload: any) => {
+            if (!active) return;
+            const { eventType, new: newRow, old: oldRow } = payload;
+            console.log('Realtime manual movement change event:', eventType, payload);
+            
+            if (eventType === 'INSERT') {
+              const item = mapDbToMovement(newRow);
+              setManualMovements(prev => {
+                if (prev.some(m => m.id === item.id)) return prev;
+                return [item, ...prev];
+              });
+            } else if (eventType === 'UPDATE') {
+              const item = mapDbToMovement(newRow);
+              setManualMovements(prev => prev.map(m => m.id === item.id ? item : m));
+            } else if (eventType === 'DELETE') {
+              setManualMovements(prev => prev.filter(m => m.id !== oldRow.id));
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'orders' },
+          (payload: any) => {
+            if (!active) return;
+            const { eventType, new: newRow, old: oldRow } = payload;
+            console.log('Realtime order change event:', eventType, payload);
+            
+            if (eventType === 'INSERT') {
+              const item = mapDatabaseRow(newRow);
+              setOrders(prev => {
+                if (prev.some(o => o.id === item.id)) return prev;
+                return [item, ...prev];
+              });
+            } else if (eventType === 'UPDATE') {
+              const item = mapDatabaseRow(newRow);
+              setOrders(prev => prev.map(o => o.id === item.id ? item : o));
+            } else if (eventType === 'DELETE') {
+              setOrders(prev => prev.filter(o => o.id !== oldRow.id));
+            }
+          }
+        )
+        .subscribe((status: any) => {
+          console.log(`Supabase real-time sync subscription status: ${status}`);
+        });
+    } catch (err) {
+      console.error("Could not set up real-time database listener:", err);
+    }
+
+    return () => {
+      active = false;
+      if (channel) {
+        database.removeChannel(channel).catch((cErr: any) => {
+          console.warn("Could not unsubscribe from real-time channel:", cErr);
+        });
+      }
+    };
+  }, [dataSource, supabaseUrl, supabaseKey]);
 
   // Synchronize local mode orders to localStorage when changed
   useEffect(() => {
@@ -572,8 +1474,22 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Helper action to delete order permanent directly
-  const handleDeleteOrder = async (orderId: string) => {
+  // Helper action to delete order via beautiful confirmation modal
+  const handleDeleteOrder = (orderId: string) => {
+    const targetOrder = orders.find(o => o.id === orderId);
+    setDeleteConfirmationState({
+      isOpen: true,
+      orderId,
+      customerName: targetOrder?.customerName || '',
+      orderDate: targetOrder?.date || '',
+      totalPrice: targetOrder?.total_price || targetOrder?.price || ''
+    });
+  };
+
+  const handleDeleteOrderConfirm = async () => {
+    if (!deleteConfirmationState) return;
+    const { orderId } = deleteConfirmationState;
+
     if (dataSource !== 'supabase') {
       setOrders(prev => prev.filter(o => o.id !== orderId));
       setToastMessage({
@@ -581,6 +1497,7 @@ export default function App() {
         en: `❌ Permanently deleted record ${orderId}`
       });
       setTimeout(() => setToastMessage(null), 3000);
+      setDeleteConfirmationState(null);
       return;
     }
 
@@ -600,6 +1517,8 @@ export default function App() {
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err) {
       console.error("Could not delete from Cloud Database:", err);
+    } finally {
+      setDeleteConfirmationState(null);
     }
   };
 
@@ -818,43 +1737,41 @@ export default function App() {
               transition={{ duration: 0.2 }}
             >
               <ErrorBoundary>
-                <Suspense fallback={<ViewLoader />}>
-                  <SettingsView
-                    language={language}
-                    webhookUrl={webhookUrl}
-                    setWebhookUrl={setWebhookUrl}
-                    playNotificationSound={playNotificationSound}
-                    setPlayNotificationSound={setPlayNotificationSound}
-                    autoRefreshDuration={autoRefreshDuration}
-                    setAutoRefreshDuration={setAutoRefreshDuration}
-                    adminName={adminName}
-                    setAdminName={setAdminName}
-                    adminAvatar={adminAvatar}
-                    setAdminAvatar={setAdminAvatar}
-                    adminRole={adminRole}
-                    setAdminRole={setAdminRole}
-                    appName={appName}
-                    setAppName={setAppName}
-                    marketingWebhookUrl={marketingWebhookUrl}
-                    setMarketingWebhookUrl={setMarketingWebhookUrl}
-                    supabaseUrl={supabaseUrl}
-                    setSupabaseUrl={setSupabaseUrl}
-                    supabaseKey={supabaseKey}
-                    setSupabaseKey={setSupabaseKey}
-                    sidebarColor={sidebarColor}
-                    setSidebarColor={setSidebarColor}
-                    appLogo={appLogo}
-                    setAppLogo={setAppLogo}
-                    dataSource={dataSource}
-                    setDataSource={setDataSource}
-                    loginUsername={loginUsername}
-                    setLoginUsername={setLoginUsername}
-                    loginPassword={loginPassword}
-                    setLoginPassword={setLoginPassword}
-                    orders={orders}
-                    onRestoreBackup={setOrders}
-                  />
-                </Suspense>
+                <SettingsView
+                  language={language}
+                  webhookUrl={webhookUrl}
+                  setWebhookUrl={setWebhookUrl}
+                  playNotificationSound={playNotificationSound}
+                  setPlayNotificationSound={setPlayNotificationSound}
+                  autoRefreshDuration={autoRefreshDuration}
+                  setAutoRefreshDuration={setAutoRefreshDuration}
+                  adminName={adminName}
+                  setAdminName={setAdminName}
+                  adminAvatar={adminAvatar}
+                  setAdminAvatar={setAdminAvatar}
+                  adminRole={adminRole}
+                  setAdminRole={setAdminRole}
+                  appName={appName}
+                  setAppName={setAppName}
+                  marketingWebhookUrl={marketingWebhookUrl}
+                  setMarketingWebhookUrl={setMarketingWebhookUrl}
+                  supabaseUrl={supabaseUrl}
+                  setSupabaseUrl={setSupabaseUrl}
+                  supabaseKey={supabaseKey}
+                  setSupabaseKey={setSupabaseKey}
+                  sidebarColor={sidebarColor}
+                  setSidebarColor={setSidebarColor}
+                  appLogo={appLogo}
+                  setAppLogo={setAppLogo}
+                  dataSource={dataSource}
+                  setDataSource={setDataSource}
+                  loginUsername={loginUsername}
+                  setLoginUsername={setLoginUsername}
+                  loginPassword={loginPassword}
+                  setLoginPassword={setLoginPassword}
+                  orders={orders}
+                  onRestoreBackup={setOrders}
+                />
               </ErrorBoundary>
             </motion.div>
           ) : isLoading && orders.length === 0 ? (
@@ -915,7 +1832,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- 2. تفعيل صلاحيات الوصول العام وإلغاء حماية الوصول لضمان الاتصال وقراءة وتحديث البيانات من التطبيق
+-- 2. تفعيل صلاحيات الوصول العام وإلغاء حماية الوصول لضمان الاتصال وقراء وتحديث البيانات من التطبيق
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Allow public read" ON public.orders;
@@ -926,7 +1843,15 @@ DROP POLICY IF EXISTS "Allow public delete" ON public.orders;
 CREATE POLICY "Allow public read" ON public.orders FOR SELECT USING (true);
 CREATE POLICY "Allow public insert" ON public.orders FOR INSERT WITH CHECK (true);
 CREATE POLICY "Allow public update" ON public.orders FOR UPDATE USING (true);
-CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`;
+CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);
+
+-- 3. إنشاء فهارس (Indexes) مخصصة لتسريع الفرز والبحث المركب والتقارير عند وجود آلاف السجلات
+CREATE INDEX IF NOT EXISTS idx_orders_customer_name ON public.orders (customer_name);
+CREATE INDEX IF NOT EXISTS idx_orders_phone ON public.orders (phone);
+CREATE INDEX IF NOT EXISTS idx_orders_address ON public.orders (address);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_name);`;
                           navigator.clipboard.writeText(sqlText);
                           alert(language === 'ar' ? '✓ تم نسخ الكود بنجاح!' : '✓ Code copied!');
                         }}
@@ -961,7 +1886,15 @@ DROP POLICY IF EXISTS "Allow public delete" ON public.orders;
 CREATE POLICY "Allow public read" ON public.orders FOR SELECT USING (true);
 CREATE POLICY "Allow public insert" ON public.orders FOR INSERT WITH CHECK (true);
 CREATE POLICY "Allow public update" ON public.orders FOR UPDATE USING (true);
-CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
+CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);
+
+-- فهارس الفرز والبحث السحابي السريع
+CREATE INDEX IF NOT EXISTS idx_orders_customer_name ON public.orders (customer_name);
+CREATE INDEX IF NOT EXISTS idx_orders_phone ON public.orders (phone);
+CREATE INDEX IF NOT EXISTS idx_orders_address ON public.orders (address);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_name);`}
                     </pre>
                   </div>
                 </div>
@@ -1032,15 +1965,14 @@ CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
                   className="space-y-6"
                 >
                   <ErrorBoundary>
-                    <Suspense fallback={<ViewLoader />}>
-                      <CloudDatabaseView
-                        language={language}
-                        playNotificationChime={playElegantChime}
-                        onImportToSystem={handleImportToLocalSystem}
-                        onOrdersChange={setOrders}
-                        parentOrders={orders}
-                      />
-                    </Suspense>
+                    <CloudDatabaseView
+                      language={language}
+                      playNotificationChime={playElegantChime}
+                      onImportToSystem={handleImportToLocalSystem}
+                      onOrdersChange={setOrders}
+                      parentOrders={orders}
+                      products={products}
+                    />
                   </ErrorBoundary>
                 </motion.div>
               )}
@@ -1054,9 +1986,7 @@ CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
                   transition={{ duration: 0.2 }}
                 >
                   <ErrorBoundary>
-                    <Suspense fallback={<ViewLoader />}>
-                      <ReportsView language={language} orders={orders} theme={theme} />
-                    </Suspense>
+                    <ReportsView language={language} orders={orders} theme={theme} />
                   </ErrorBoundary>
                 </motion.div>
               )}
@@ -1070,13 +2000,34 @@ CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
                   transition={{ duration: 0.2 }}
                 >
                   <ErrorBoundary>
-                    <Suspense fallback={<ViewLoader />}>
-                      <CustomersView 
-                        language={language} 
-                        orders={orders} 
-                        marketingWebhookUrl={marketingWebhookUrl}
-                      />
-                    </Suspense>
+                    <CustomersView 
+                      language={language} 
+                      orders={orders} 
+                      marketingWebhookUrl={marketingWebhookUrl}
+                    />
+                  </ErrorBoundary>
+                </motion.div>
+              )}
+
+              {activeTab === 'products' && (
+                <motion.div
+                  key="products"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <ErrorBoundary>
+                    <ProductsView 
+                      language={language}
+                      orders={orders}
+                      products={products}
+                      onAddProduct={handleAddProduct}
+                      onUpdateProduct={handleUpdateProduct}
+                      onDeleteProduct={handleDeleteProduct}
+                      manualMovements={manualMovements}
+                      onAddManualMovement={handleAddManualMovement}
+                    />
                   </ErrorBoundary>
                 </motion.div>
               )}
@@ -1087,6 +2038,20 @@ CREATE POLICY "Allow public delete" ON public.orders FOR DELETE USING (true);`}
 
         </main>
       </div>
+
+      {/* Global Confirmation Delete Modal for orders list */}
+      {deleteConfirmationState && deleteConfirmationState.isOpen && (
+        <ConfirmDeleteModal
+          isOpen={deleteConfirmationState.isOpen}
+          onClose={() => setDeleteConfirmationState(null)}
+          onConfirm={handleDeleteOrderConfirm}
+          language={language}
+          orderId={deleteConfirmationState.orderId}
+          customerName={deleteConfirmationState.customerName}
+          orderDate={deleteConfirmationState.orderDate}
+          totalPrice={deleteConfirmationState.totalPrice}
+        />
+      )}
     </div>
   );
 }

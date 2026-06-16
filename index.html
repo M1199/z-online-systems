@@ -13,6 +13,28 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     
     <script>
+      // Suppress annoying development WebSocket and Vite HMR connection errors/warnings
+      window.addEventListener('unhandledrejection', function(event) {
+        if (event.reason && (
+          event.reason === "WebSocket closed without opened." ||
+          (typeof event.reason === 'string' && (event.reason.indexOf('WebSocket') !== -1 || event.reason.indexOf('websocket') !== -1)) ||
+          (event.reason.message && (event.reason.message.indexOf('WebSocket') !== -1 || event.reason.indexOf('websocket') !== -1))
+        )) {
+          event.preventDefault();
+          console.warn("Ignored benign environment HMR WebSocket error:", event.reason);
+        }
+      });
+      window.addEventListener('error', function(event) {
+        if (event.message && (
+          event.message.indexOf('WebSocket') !== -1 || 
+          event.message.indexOf('websocket') !== -1 ||
+          event.message.indexOf('failed to connect') !== -1
+        )) {
+          event.preventDefault();
+          console.warn("Ignored benign environment HMR WebSocket warning:", event.message);
+        }
+      });
+
       (function() {
         var savedTheme = localStorage.getItem('theme') || 'light';
         if (savedTheme === 'dark') {

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "prod-1",
+    "name": "قلم ذكي للشاشات بلوتوث",
+    "sku": "SMART-PEN-01",
+    "price": 750,
+    "wholesalePrice": 480,
+    "retailPrice": 750,
+    "stock": 45,
+    "minStock": 10,
+    "categoryAr": "إلكترونيات",
+    "categoryEn": "Electronics"
+  },
+  {
+    "id": "prod-2",
+    "name": "حقيبة سفر مقاومة للماء",
+    "sku": "WATER-BAG-02",
+    "price": 2990,
+    "wholesalePrice": 1950,
+    "retailPrice": 2990,
+    "stock": 12,
+    "minStock": 5,
+    "categoryAr": "حقائب ومستلزمات سفر",
+    "categoryEn": "Bags & Travel"
+  },
+  {
+    "id": "prod-3",
+    "name": "كاميرا مراقبة ذكية لاسلكية",
+    "sku": "SMART-CAM-03",
+    "price": 1650,
+    "wholesalePrice": 1100,
+    "retailPrice": 1650,
+    "stock": 8,
+    "minStock": 5,
+    "categoryAr": "أمان ذكي",
+    "categoryEn": "Smart Security"
+  },
+  {
+    "id": "prod-4",
+    "name": "ماكينة قهوة إسبريسو محمولة",
+    "sku": "COFFEE-PM-04",
+    "price": 3200,
+    "wholesalePrice": 2100,
+    "retailPrice": 3200,
+    "stock": 3,
+    "minStock": 5,
+    "categoryAr": "أجهزة منزلية",
+    "categoryEn": "Home Appliances"
+  },
+  {
+    "id": "prod-5",
+    "name": "وسادة ميموري فوم طبية عالية الجودة",
+    "sku": "MEM-PILLOW-05",
+    "price": 850,
+    "wholesalePrice": 520,
+    "retailPrice": 850,
+    "stock": 60,
+    "minStock": 15,
+    "categoryAr": "مستلزمات منزلية",
+    "categoryEn": "Home Goods"
+  },
+  {
+    "id": "prod-6",
+    "name": "باور بانك 20,000 مللي أمبير بقوة 100 وات",
+    "sku": "POWER-BANK-06",
+    "price": 1450,
+    "wholesalePrice": 950,
+    "retailPrice": 1450,
+    "stock": 110,
+    "minStock": 20,
+    "categoryAr": "شواحن وبطاريات",
+    "categoryEn": "Chargers & Power"
+  }
+]

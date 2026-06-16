@@ -1,10 +1,10 @@
-import { ShoppingBag, BarChart3, Users, Settings, ShieldAlert, Wifi, Globe, Terminal, LogOut } from 'lucide-react';
+import { ShoppingBag, BarChart3, Users, Settings, ShieldAlert, Wifi, Globe, Terminal, LogOut, Package } from 'lucide-react';
 import { translations } from '../translations';
 
 interface SidebarProps {
   language: 'ar' | 'en';
-  activeTab: 'orders' | 'reports' | 'customers' | 'settings';
-  setActiveTab: (tab: 'orders' | 'reports' | 'customers' | 'settings') => void;
+  activeTab: 'orders' | 'reports' | 'customers' | 'settings' | 'products';
+  setActiveTab: (tab: 'orders' | 'reports' | 'customers' | 'settings' | 'products') => void;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   webhookLogsCount: number;
@@ -52,6 +52,7 @@ export default function Sidebar({
     { id: 'orders', text: t.menuOrders, icon: ShoppingBag },
     { id: 'reports', text: t.menuReports, icon: BarChart3 },
     { id: 'customers', text: t.menuCustomers, icon: Users },
+    { id: 'products', text: t.menuProducts, icon: Package },
     { id: 'settings', text: t.menuSettings, icon: Settings },
   ] as const;
 

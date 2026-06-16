@@ -3,8 +3,8 @@ import { Order, OrderStatus } from '../types';
 import { 
   Users, Search, Filter, Download, FileText, Phone, MapPin, 
   Sparkles, Coins, ShoppingBag, SlidersHorizontal, UserCheck, 
-  Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle, Activity, Printer,
-  ChevronLeft, ChevronsLeft, ChevronsRight
+  Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle, Activity,
+  ChevronLeft, ChevronsLeft, ChevronsRight, Zap
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
@@ -98,7 +98,7 @@ export const parseSafeDate = (dateStr: any): Date | null => {
   return null;
 };
 
-export default function CustomersView({ language, orders, marketingWebhookUrl }: CustomersViewProps) {
+const CustomersView = React.memo(function CustomersView({ language, orders, marketingWebhookUrl }: CustomersViewProps) {
   const isRTL = language === 'ar';
   
   // Custom Filter States
@@ -120,6 +120,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [itemsPerPage, setItemsPerPage] = useState<number>(10);
 
   // Reset page to 1 when filters are changed
   useEffect(() => {
@@ -139,7 +140,8 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
 
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
-  const [campaignMethod, setCampaignMethod] = useState<'POST' | 'GET'>('POST');
+  const [campaignMethod, setCampaignMethod] = useState<'POST' | 'GET'>('GET');
+  const [useTestWebhook, setUseTestWebhook] = useState(false);
   const [isSendingCampaign, setIsSendingCampaign] = useState(false);
   const [campaignSuccess, setCampaignSuccess] = useState(false);
   const [campaignError, setCampaignError] = useState<string | null>(null);
@@ -160,78 +162,58 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     message: string;
   } | null>(null);
 
-  // 1. Filter orders based on order-level filters (Province, Status, Product, Source, Date range) exactly as in CloudDatabaseView
-  const activeOrders = useMemo(() => {
-    return orders.filter((order) => {
-      // Province match
-      if (selectedProvince !== 'all' && String(order.province || '').trim().toLowerCase() !== selectedProvince.trim().toLowerCase()) {
-        return false;
-      }
-
-      // Status match
-      if (statusFilter !== 'all') {
-        if (statusFilter === 'pending') {
-          if (order.status !== 'new' && order.status !== 'confirmed' && order.status !== 'shipped') return false;
-        } else {
-          if (String(order.status).toLowerCase() !== statusFilter.toLowerCase()) return false;
-        }
-      }
-
-      // Product match
-      if (selectedProduct !== 'all' && String(order.product || '').trim().toLowerCase() !== selectedProduct.trim().toLowerCase()) {
-        return false;
-      }
-
-      // Traffic source match
-      if (selectedSource !== 'all' && String(order.customerSource || '').trim().toLowerCase() !== selectedSource.trim().toLowerCase()) {
-        return false;
-      }
-
-      // Highly precise date filters matching CloudDatabaseView
-      if (datePreset !== 'all' || startDate || endDate) {
-        const orderDate = new Date(order.rawDate || order.date);
-        if (isNaN(orderDate.getTime())) return false;
-
-        const orderTime = orderDate.getTime();
-        const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
-        const startOf7DaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-
-        if (datePreset === 'today') {
-          if (orderTime < startOfToday) return false;
-        } else if (datePreset === 'yesterday') {
-          if (orderTime < startOfYesterday || orderTime >= startOfToday) return false;
-        } else if (datePreset === 'week') {
-          if (orderTime < startOf7DaysAgo) return false;
-        } else if (datePreset === 'month') {
-          if (orderTime < startOfMonth) return false;
-        } else if (datePreset === 'custom') {
-          if (startDate) {
-            const startLimit = new Date(startDate);
-            startLimit.setHours(0, 0, 0, 0);
-            if (orderTime < startLimit.getTime()) return false;
-          }
-          if (endDate) {
-            const endLimit = new Date(endDate);
-            endLimit.setHours(23, 59, 59, 999);
-            if (orderTime > endLimit.getTime()) return false;
-          }
-        }
-      }
-
-      return true;
-    });
-  }, [orders, selectedProvince, statusFilter, selectedProduct, selectedSource, datePreset, startDate, endDate]);
-
-  // Dynamic derivation of Customer Profiles from active/filtered orders history
+  // Dynamic derivation of Customer Profiles from the entire orders history received as props
   const customerProfiles = useMemo(() => {
     const profilesMap: Record<string, any> = {};
 
-    activeOrders.forEach(order => {
-      // Clean phone or name to group together
-      const key = order.phone.trim() || order.customerName.trim().toLowerCase();
+    orders.forEach(order => {
+      // Clean phone or name defensively to prevent clustering different customers under generic placeholder names or "غير متوفر"
+      const trimmedPhone = order.phone ? order.phone.trim() : '';
+      const isPlaceholderPhone = !trimmedPhone || 
+                                 trimmedPhone.length < 7 ||
+                                 /^[^\d\+\u0660-\u0669]+$/.test(trimmedPhone) || // doesn't contain any English or Arabic digits
+                                 trimmedPhone === 'غير متوفر' || 
+                                 trimmedPhone === 'غير مسجل' || 
+                                 trimmedPhone === '-' ||
+                                 trimmedPhone === '.' ||
+                                 trimmedPhone === '0' ||
+                                 trimmedPhone.toLowerCase() === 'n/a' ||
+                                 trimmedPhone.toLowerCase() === 'unknown' ||
+                                 trimmedPhone.toLowerCase() === 'null' ||
+                                 trimmedPhone.includes('لا يوجد') ||
+                                 trimmedPhone.includes('بدون');
+      
+      const trimmedName = order.customerName ? order.customerName.trim() : '';
+      const isPlaceholderName = !trimmedName ||
+                                trimmedName.length < 2 ||
+                                trimmedName === 'عميل السحابة' ||
+                                trimmedName === 'Active Client' ||
+                                trimmedName === 'عميل نشط' ||
+                                trimmedName === 'غير متوفر' ||
+                                trimmedName === 'غير مسجل' ||
+                                trimmedName === 'لا يوجد' ||
+                                trimmedName === 'بدون اسم' ||
+                                trimmedName === '-' ||
+                                trimmedName === '.' ||
+                                trimmedName.toLowerCase() === 'all' ||
+                                trimmedName.toLowerCase() === 'unknown' ||
+                                trimmedName.toLowerCase() === 'null' ||
+                                trimmedName === 'عميل' ||
+                                trimmedName === 'عميل جديد' ||
+                                trimmedName === 'زائر' ||
+                                trimmedName === 'مجهول';
+
+      // Group primarily by BOTH name and phone if both are valid, or by phone if phone is valid, or name, to avoid merging separate clients
+      let key = '';
+      if (!isPlaceholderName && !isPlaceholderPhone) {
+        key = `cust-${trimmedName.toLowerCase()}-${trimmedPhone}`;
+      } else if (!isPlaceholderName) {
+        key = `name-${trimmedName.toLowerCase()}`;
+      } else if (!isPlaceholderPhone) {
+        key = `phone-${trimmedPhone}`;
+      } else {
+        key = `order-${order.id}`;
+      }
       
       if (!profilesMap[key]) {
         profilesMap[key] = {
@@ -252,6 +234,11 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       const profile = profilesMap[key];
       profile.totalOrders += 1;
       
+      // Update phone if the existing phone is empty/placeholder or if order has a better phone
+      if (order.phone && !isPlaceholderPhone) {
+        profile.phone = order.phone;
+      }
+      
       // Update last order date if this order is newer
       const orderDateObj = parseSafeDate(order.rawDate || order.date);
       const lastOrderDateObj = parseSafeDate(profile.lastOrderRawDate || profile.lastOrderDate);
@@ -259,6 +246,9 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         profile.lastOrderDate = order.date;
         profile.lastOrderRawDate = order.rawDate || order.date;
         profile.province = order.province; // update to latest known province
+        if (order.phone && !isPlaceholderPhone) {
+          profile.phone = order.phone;
+        }
       }
 
       // Sum spent for successful packages (all non-cancelled) using overall total_price (fallback to price)
@@ -318,7 +308,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         customerSource
       } as CustomerProfile;
     });
-  }, [activeOrders]);
+  }, [orders]);
 
   // List of all unique provinces/governorates for filtering (always derived from all orders to prevent select shrinkage)
   const uniqueProvinces = useMemo(() => {
@@ -379,6 +369,72 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         if (!match) return false;
       }
 
+      // Province match
+      if (selectedProvince !== 'all' && String(customer.province || '').trim().toLowerCase() !== selectedProvince.trim().toLowerCase()) {
+        return false;
+      }
+
+      // Status match
+      if (statusFilter !== 'all') {
+        let hasMatchingStatus = false;
+        if (statusFilter === 'pending') {
+          hasMatchingStatus = customer.statusHistory.some((s: string) => s === 'new' || s === 'confirmed' || s === 'shipped');
+        } else {
+          hasMatchingStatus = customer.statusHistory.some((s: string) => String(s).toLowerCase() === statusFilter.toLowerCase());
+        }
+        if (!hasMatchingStatus) return false;
+      }
+
+      // Product match
+      if (selectedProduct !== 'all') {
+        const hasProduct = customer.ordersList.some((o: any) => String(o.product || '').trim().toLowerCase() === selectedProduct.trim().toLowerCase());
+        if (!hasProduct) return false;
+      }
+
+      // Traffic source match
+      if (selectedSource !== 'all' && String(customer.customerSource || '').trim().toLowerCase() !== selectedSource.trim().toLowerCase()) {
+        return false;
+      }
+
+      // Highly precise date filters matching CloudDatabaseView
+      if (datePreset !== 'all' || startDate || endDate) {
+        const hasOrderInDateRange = customer.ordersList.some((order: any) => {
+          const orderDate = new Date(order.rawDate || order.date);
+          if (isNaN(orderDate.getTime())) return false;
+
+          const orderTime = orderDate.getTime();
+          const now = new Date();
+          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+          const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+          const startOf7DaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
+          const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+          if (datePreset === 'today') {
+            if (orderTime < startOfToday) return false;
+          } else if (datePreset === 'yesterday') {
+            if (orderTime < startOfYesterday || orderTime >= startOfToday) return false;
+          } else if (datePreset === 'week') {
+            if (orderTime < startOf7DaysAgo) return false;
+          } else if (datePreset === 'month') {
+            if (orderTime < startOfMonth) return false;
+          } else if (datePreset === 'custom') {
+            if (startDate) {
+              const startLimit = new Date(startDate);
+              startLimit.setHours(0, 0, 0, 0);
+              if (orderTime < startLimit.getTime()) return false;
+            }
+            if (endDate) {
+              const endLimit = new Date(endDate);
+              endLimit.setHours(23, 59, 59, 999);
+              if (orderTime > endLimit.getTime()) return false;
+            }
+          }
+          return true;
+        });
+
+        if (!hasOrderInDateRange) return false;
+      }
+
       // Min spending match
       if (customer.totalSpent < minSpent) return false;
 
@@ -434,14 +490,14 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       }
       return 0;
     });
-  }, [customerProfiles, search, minSpent, maxSpent, minOrders, maxOrders, marketingTagFilter, activeAudience, sortOption, isRTL]);
+  }, [customerProfiles, search, minSpent, maxSpent, minOrders, maxOrders, marketingTagFilter, activeAudience, sortOption, isRTL, selectedProvince, statusFilter, selectedProduct, selectedSource, datePreset, startDate, endDate]);
 
   // Paginated calculations
-  const itemsPerPage = 20;
-  const totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
+  const effectiveItemsPerPage = itemsPerPage === 999999 ? Math.max(1, filteredCustomers.length) : itemsPerPage;
+  const totalPages = Math.ceil(filteredCustomers.length / effectiveItemsPerPage);
   const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages || 1));
-  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
-  const endIndex = Math.min(startIndex + itemsPerPage, filteredCustomers.length);
+  const startIndex = (safeCurrentPage - 1) * effectiveItemsPerPage;
+  const endIndex = Math.min(startIndex + effectiveItemsPerPage, filteredCustomers.length);
 
   const paginatedCustomers = useMemo(() => {
     return filteredCustomers.slice(startIndex, endIndex);
@@ -480,6 +536,8 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     setEndDate('');
     setDatePreset('all');
     setSelectedCustomerIds([]);
+    setIsExternalCampaignMode(false);
+    setCurrentPage(1);
   };
 
   // Reset filters automatically on mount (each time section is opened)
@@ -533,95 +591,175 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
   const parseCSVText = (text: string) => {
     try {
       setCsvParseError(null);
+      
+      // Normalize Arabic and Persian numeral digits to standard 0-9 characters
+      const normalizeArabicNumerals = (str: string): string => {
+        const arabicReplacements = [/٠/g, /١/g, /٢/g, /٣/g, /٤/g, /٥/g, /٦/g, /٧/g, /٨/g, /٩/g];
+        const persianReplacements = [/۰/g, /۱/g, /۲/g, /۳/g, /۴/g, /۵/g, /۶/g, /۷/g, /۸/g, /۹/g];
+        let res = str;
+        for (let i = 0; i < 10; i++) {
+          res = res.replace(arabicReplacements[i], String(i));
+          res = res.replace(persianReplacements[i], String(i));
+        }
+        return res;
+      };
+      
+      const normalizedText = normalizeArabicNumerals(text);
+      const isLikelyPhoneValue = (val: string): boolean => {
+        const clean = val.replace(/[^\d]/g, '');
+        return clean.length >= 7 && clean.length <= 16;
+      };
+
       // Split lines, filter empty rows
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const lines = normalizedText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       if (lines.length === 0) {
         throw new Error(isRTL ? "النص المدخل فارغ أو غير صالح" : "The entered text is empty or invalid");
       }
 
-      // Detect separator: comma, semicolon or tab (Excel paste uses tabs)
-      const firstLine = lines[0];
-      let separator = ',';
-      if (firstLine.includes(';')) {
-        separator = ';';
-      } else if (firstLine.includes('\t')) {
-        separator = '\t';
+      // 1. Detect separator
+      // We can count separator occurrences across the first few lines to find the best delimiter
+      let separator = '';
+      const delimiters = ['\t', ';', ',', '|'];
+      const delimiterCounts = delimiters.map(d => {
+        let count = 0;
+        // Scan up to 5 lines
+        const linesToScan = lines.slice(0, 5);
+        linesToScan.forEach(line => {
+          count += (line.split(d).length - 1);
+        });
+        return { d, count };
+      });
+      
+      // Sort by frequency
+      delimiterCounts.sort((a, b) => b.count - a.count);
+      if (delimiterCounts[0].count > 0) {
+        separator = delimiterCounts[0].d;
       }
 
-      // Safe CSV row split respecting quotes
-      const splitCSVLine = (line: string, sep: string) => {
+      // Safe CSV/Delimited row split respecting quotes
+      const splitLine = (line: string, sep: string) => {
+        if (!sep) {
+          // For space-separated or single values, split by multiple whitespaces
+          return line.split(/\s+/).map(v => v.trim()).filter(Boolean);
+        }
+        
         const result: string[] = [];
         let curVal = '';
         let inQuotes = false;
         
-        for (let i = 0; i < line.length; i++) {
-          const char = line[i];
-          if (char === '"') {
-            inQuotes = !inQuotes;
-          } else if (char === sep && !inQuotes) {
-            result.push(curVal.trim());
-            curVal = '';
-          } else {
-            curVal += char;
-          }
-        }
-        result.push(curVal.trim());
-        return result.map(v => v.replace(/^"|"$/g, '').trim());
+         for (let i = 0; i < line.length; i++) {
+           const char = line[i];
+           if (char === '"') {
+             inQuotes = !inQuotes;
+           } else if (char === sep && !inQuotes) {
+             result.push(curVal.trim());
+             curVal = '';
+           } else {
+             curVal += char;
+           }
+         }
+         result.push(curVal.trim());
+         return result.map(v => v.replace(/^"|"$/g, '').trim());
       };
 
-      const parsedRows = lines.map(line => splitCSVLine(line, separator));
+      const parsedRows = lines.map(line => splitLine(line, separator));
       if (parsedRows.length === 0) {
-        throw new Error(isRTL ? "تنسيق البيانات غير صحيح" : "Malformed CSV content");
+        throw new Error(isRTL ? "تنسيق البيانات غير صحيح" : "Malformed content");
       }
 
-      const headerRow = parsedRows[0];
-      let nameIdx = -1;
+      // 2. Identify phone column and name column dynamically
+      // We can scan parsedRows to find the best phone and name columns
+      let maxCols = 0;
+      parsedRows.forEach(row => {
+        if (row.length > maxCols) maxCols = row.length;
+      });
+
+      const columnPhoneCounts = Array(maxCols).fill(0);
+      parsedRows.forEach(row => {
+        row.forEach((cell, idx) => {
+          if (isLikelyPhoneValue(cell)) {
+            columnPhoneCounts[idx]++;
+          }
+        });
+      });
+
+      // phoneIdx is the column with the most phone numbers
       let phoneIdx = -1;
-
-      // Smart column matching keywords mapping both languages
-      const nameKeywords = ['name', 'اسم', 'الاسم', 'عميل', 'زبون', 'client', 'customer', 'full name', 'كامل'];
-      const phoneKeywords = ['phone', 'mobile', 'tel', 'whatsapp', 'رقم', 'هاتف', 'موبايل', 'جوال', 'تليفون', 'واتساب', 'واتس', 'number'];
-
-      headerRow.forEach((col, idx) => {
-        const cleanCol = col.toLowerCase();
-        if (nameIdx === -1 && nameKeywords.some(kw => cleanCol.includes(kw))) {
-          nameIdx = idx;
-        }
-        if (phoneIdx === -1 && phoneKeywords.some(kw => cleanCol.includes(kw))) {
+      let maxPhoneCount = -1;
+      columnPhoneCounts.forEach((count, idx) => {
+        if (count > maxPhoneCount) {
+          maxPhoneCount = count;
           phoneIdx = idx;
         }
       });
 
-      let startRow = 0;
-      // If we could not find explicit headers, check if first row contains a phone number (i.e. first row is already payload)
-      if (nameIdx === -1 || phoneIdx === -1) {
-        const sampleRow = parsedRows[0];
-        // Look for cells composed primarily of phone characters
-        const guessedPhoneIdx = sampleRow.findIndex(cell => /^[0-9+-\s]{8,20}$/.test(cell.replace(/\s/g, '')));
-        if (guessedPhoneIdx !== -1) {
-          phoneIdx = guessedPhoneIdx;
-          nameIdx = guessedPhoneIdx === 0 ? 1 : 0;
-          startRow = 0; // Starts from line 0
-        } else {
-          nameIdx = 0;
-          phoneIdx = 1;
-          startRow = 1; // Treat line 0 as header anyway
+      // If we found a clear phone column, let's find the best name column
+      let nameIdx = -1;
+      if (phoneIdx !== -1 && maxPhoneCount > 0 && maxCols > 1) {
+        // Look for name keyword in headers of other columns
+        const nameKeywords = ['name', 'اسم', 'الاسم', 'عميل', 'زبون', 'client', 'customer', 'full name', 'كامل'];
+        const headerRow = parsedRows[0];
+        
+        headerRow.forEach((cell, idx) => {
+          if (idx !== phoneIdx && nameIdx === -1) {
+            const clean = cell.toLowerCase();
+            if (nameKeywords.some(kw => clean.includes(kw))) {
+              nameIdx = idx;
+            }
+          }
+        });
+
+        // If still no name index, pick first non-phone column
+        if (nameIdx === -1) {
+          for (let idx = 0; idx < maxCols; idx++) {
+            if (idx !== phoneIdx) {
+              nameIdx = idx;
+              break;
+            }
+          }
         }
-      } else {
-        startRow = 1; // Real CSV headers identified, skip first row
+      }
+
+      // Let's check if the first row is actually a header row or has data.
+      // If the first row's phoneIdx column is a valid phone number, then first row is data!
+      let startRow = 0;
+      if (phoneIdx !== -1 && maxPhoneCount > 0) {
+        const firstRowValue = parsedRows[0][phoneIdx] || '';
+        if (!isLikelyPhoneValue(firstRowValue)) {
+          startRow = 1; // It's a header line, skip it
+        }
       }
 
       const list: { name: string; phone: string }[] = [];
       const seenPhones = new Set<string>();
 
+      // Process rows
       for (let i = startRow; i < parsedRows.length; i++) {
         const row = parsedRows[i];
-        if (row.length === 0) continue;
+        if (!row || row.length === 0) continue;
 
-        let name = (row[nameIdx] || '').trim();
-        let phone = (row[phoneIdx] || '').trim();
+        let phone = '';
+        let name = '';
 
-        // Strip non-digit, non-plus characters to normalize search phone numbers
+        if (phoneIdx !== -1 && maxPhoneCount > 0) {
+          // Standard structured columns
+          phone = (row[phoneIdx] || '').trim();
+          if (nameIdx !== -1) {
+            name = (row[nameIdx] || '').trim();
+          }
+        } else {
+          // Space-separated or unstructured copy-paste fallbacks:
+          // Hunt down any phone-like token in the row
+          const cleanTokens = row.map(v => v.trim()).filter(Boolean);
+          const pIdx = cleanTokens.findIndex(tok => isLikelyPhoneValue(tok));
+          if (pIdx !== -1) {
+            phone = cleanTokens[pIdx];
+            const nameTokens = cleanTokens.filter((_, idx) => idx !== pIdx);
+            name = nameTokens.join(' ');
+          }
+        }
+
+        // Clean phone format: strip non-digit and non-plus
         const cleanPhone = phone.replace(/[^\d+]/g, '');
 
         if (cleanPhone) {
@@ -679,9 +817,35 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
   const handleLaunchCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     
+    // Helper to format phone numbers for WhatsApp safely (+966 standard)
+    const formatToWhatsAppPhone = (phoneNum: string): string => {
+      let cleaned = (phoneNum || '').trim().replace(/[^\d+]/g, ''); // leave only digits and +
+      if (cleaned.startsWith('00')) {
+        cleaned = cleaned.substring(2);
+      }
+      if (cleaned.startsWith('+')) {
+        cleaned = cleaned.substring(1);
+      }
+      // If starts with 05 and has 10 digits (Saudi local number)
+      if (cleaned.startsWith('05') && cleaned.length === 10) {
+        return '966' + cleaned.substring(1); // Convert 05xxxxx to 9665xxxxx
+      }
+      // If starts with 5 and has 9 digits
+      if (cleaned.startsWith('5') && cleaned.length === 9) {
+        return '966' + cleaned;
+      }
+      return cleaned;
+    };
+
+    const activeRecipients = isExternalCampaignMode
+      ? []
+      : (selectedCustomerIds.length > 0 
+          ? filteredCustomers.filter(c => selectedCustomerIds.includes(c.id))
+          : filteredCustomers);
+
     const isTargetEmpty = isExternalCampaignMode 
       ? externalCustomers.length === 0 
-      : filteredCustomers.length === 0;
+      : activeRecipients.length === 0;
 
     if (isTargetEmpty || !campaignMessage.trim()) return;
 
@@ -692,40 +856,87 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     const payload = {
       message: campaignMessage,
       timestamp: new Date().toISOString(),
-      recipientCount: isExternalCampaignMode ? externalCustomers.length : filteredCustomers.length,
+      recipientCount: isExternalCampaignMode ? externalCustomers.length : activeRecipients.length,
       isExternalCampaign: isExternalCampaignMode,
+      // Global flags letting n8n know we explicitly want to bypass checks and force send to all
+      bypass_whatsapp_check: true,
+      skip_whatsapp_verification: true,
+      force_send_all: true,
+      whatsapp_only_validation: false,
       recipients: isExternalCampaignMode
-        ? externalCustomers.map((c, idx) => ({
-            id: `ext-${idx}-${c.phone}`,
-            name: c.name,
-            phone: c.phone,
-            province: isRTL ? 'خارجي' : 'External',
-            totalOrders: 0,
-            totalSpent: 0,
-            favoriteProduct: '',
-            lastOrderDate: new Date().toISOString().slice(0, 10),
-            marketingTag: 'External'
-          }))
-        : filteredCustomers.map(c => ({
-            id: c.id,
-            name: c.name,
-            phone: c.phone,
-            province: c.province,
-            totalOrders: c.totalOrders,
-            totalSpent: c.totalSpent,
-            favoriteProduct: c.favoriteProduct,
-            lastOrderDate: c.lastOrderDate,
-            marketingTag: c.marketingTag
-          }))
+        ? externalCustomers.map((c, idx) => {
+            const clean = formatToWhatsAppPhone(c.phone);
+            return {
+              id: `ext-${idx}-${c.phone}`,
+              name: c.name,
+              phone: clean || c.phone, // Send formatted number to prevent API rejections
+              raw_phone: c.phone,
+              province: isRTL ? 'خارجي' : 'External',
+              totalOrders: 0,
+              totalSpent: 0,
+              favoriteProduct: '',
+              lastOrderDate: new Date().toISOString().slice(0, 10),
+              marketingTag: 'External',
+              // Set explicit pass-through keys so custom n8n filters don't drop these numbers
+              has_whatsapp: true,
+              whatsapp_active: true,
+              whatsapp_valid: true,
+              bypass_whatsapp: true
+            };
+          })
+        : activeRecipients.map(c => {
+            const clean = formatToWhatsAppPhone(c.phone);
+            return {
+              id: c.id,
+              name: c.name,
+              phone: clean || c.phone, // Send formatted number to prevent API rejections
+              raw_phone: c.phone,
+              province: c.province,
+              totalOrders: c.totalOrders,
+              totalSpent: c.totalSpent,
+              favoriteProduct: c.favoriteProduct,
+              lastOrderDate: c.lastOrderDate,
+              marketingTag: c.marketingTag,
+              // Set explicit pass-through keys so custom n8n filters don't drop these numbers
+              has_whatsapp: true,
+              whatsapp_active: true,
+              whatsapp_valid: true,
+              bypass_whatsapp: true
+            };
+          })
     };
 
-    const targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+    let targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+    if (useTestWebhook) {
+      if (targetWebhook.includes('/webhook/') && !targetWebhook.includes('/webhook-test/')) {
+        targetWebhook = targetWebhook.replace('/webhook/', '/webhook-test/');
+      }
+    } else {
+      if (targetWebhook.includes('/webhook-test/')) {
+        targetWebhook = targetWebhook.replace('/webhook-test/', '/webhook/');
+      }
+    }
     const startTime = Date.now();
+
+    // Optimize GET payload length dynamically to fit low server URL query string constraints (keeps only names and phones)
+    const getCleanPayloadForGet = (original: any) => {
+      if (!original) return original;
+      return {
+        ...original,
+        recipients: (original.recipients || []).map((r: any) => ({
+          id: r.id,
+          name: r.name,
+          phone: r.phone
+        }))
+      };
+    };
+
+    const activePayload = campaignMethod === 'GET' ? getCleanPayloadForGet(payload) : payload;
 
     console.log("================== LAUNCHING CAMPAIGN TO WEBHOOK ==================");
     console.log(`[Target Webhook URL]: ${targetWebhook}`);
     console.log(`[HTTP Method]: ${campaignMethod}`);
-    console.log(`[Payload to be sent]:`, JSON.stringify(payload, null, 2));
+    console.log(`[Payload to be sent]:`, JSON.stringify(activePayload, null, 2));
     console.log("===================================================================");
 
     try {
@@ -736,7 +947,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         },
         body: JSON.stringify({
           url: targetWebhook,
-          payload: payload,
+          payload: activePayload,
           method: campaignMethod
         }),
       });
@@ -749,6 +960,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         console.warn('[System Fallback Debug] Webhook returned 404. Attempting GET request fallback...');
         console.log(`[Fallback Target Webhook URL]: ${targetWebhook}`);
         console.log(`[Fallback HTTP Method]: GET`);
+        const fallbackPayload = getCleanPayloadForGet(payload);
         try {
           const fallbackRes = await fetch('/api/proxy', {
             method: 'POST',
@@ -757,7 +969,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             },
             body: JSON.stringify({
               url: targetWebhook,
-              payload: payload,
+              payload: fallbackPayload,
               method: 'GET'
             }),
           });
@@ -854,15 +1066,9 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         setSelectedCustomerIds([]);
       }, 7000);
     } catch (err: any) {
-      console.error("================== CAMPAIGN LAUNCH FATAL EXCEPTION ================");
-      console.error(`[Fatal Connection Exception]:`, err);
-      console.error(`[Faulty Destination URL]: ${targetWebhook}`);
-      console.error("===================================================================");
+      console.warn(`Campaign test connection warning for URL: ${targetWebhook}`, err?.message || err);
       setIsSendingCampaign(false);
       setCampaignError(err?.message || (isRTL ? 'فشل الاتصال بالويب هوك' : 'Failed to connect to webhook'));
-      setTimeout(() => {
-        setCampaignError(null);
-      }, 9500);
     }
   };
 
@@ -871,7 +1077,16 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
     setIsTestingWebhook(true);
     setWebhookTestResult(null);
 
-    const targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook-test/datam';
+    let targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+    if (useTestWebhook) {
+      if (targetWebhook.includes('/webhook/') && !targetWebhook.includes('/webhook-test/')) {
+        targetWebhook = targetWebhook.replace('/webhook/', '/webhook-test/');
+      }
+    } else {
+      if (targetWebhook.includes('/webhook-test/')) {
+        targetWebhook = targetWebhook.replace('/webhook-test/', '/webhook/');
+      }
+    }
     const testPayload = {
       test: true,
       event: 'Webhook Connection Verification Test',
@@ -951,10 +1166,7 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         }
       }
     } catch (err: any) {
-      console.error("================== TEST WEBHOOK CONNECTION EXCEPTION =============");
-      console.error(`[Test Connection Fatal Exception]:`, err);
-      console.error(`[Faulty Destination URL]: ${targetWebhook}`);
-      console.error("===================================================================");
+      console.warn(`Webhook test connection warning for URL: ${targetWebhook}`, err?.message || err);
       setWebhookTestResult({
         success: false,
         status: 0,
@@ -1146,6 +1358,29 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       {/* Primary Analytics, Filtering controls Panel */}
       <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-indigo-100/80 dark:border-[#1e293b]/50 text-start">
         
+        {/* Panel Header with Section Title & Reset Filters button */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 mb-5 border-b border-indigo-100/60 dark:border-[#1e293b]/20">
+          <div>
+            <h3 className="font-sans font-bold text-sm text-gray-950 dark:text-white flex items-center gap-2">
+              ⚙️ {isRTL ? "تصفية وتحديد شرائح العملاء" : "Lead Segmentation & Filter System"}
+            </h3>
+            <p className="text-[10px] font-sans text-gray-450 dark:text-gray-400 mt-0.5">
+              {isRTL 
+                ? "حدد الشريحة المناسبة، الفئات، القنوات التسويقية وتواريخ العمليات لتصميم حملتك" 
+                : "Choose filters, target segmentations, or channel parameters to filter the customer database."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-100 text-rose-600 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900/50 px-4.5 py-2.5 text-xs font-bold transition-all duration-200 cursor-pointer shadow-xs active:scale-95"
+            id="reset-all-filters-btn"
+          >
+            <X className="h-4 w-4" />
+            <span>{isRTL ? "تصفير وإلغاء جميع الفلاتر" : "Reset & Clear All Filters"}</span>
+          </button>
+        </div>
+
         {/* Row 1: Search & Governorate & Status & Product dropdown */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-4">
           {/* Search box */}
@@ -1573,7 +1808,20 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
             <thead>
               <tr className="border-b border-indigo-100 bg-indigo-100/40 text-xs font-bold text-gray-700 dark:border-zinc-800/80 dark:bg-zinc-900/80 dark:text-zinc-300 uppercase tracking-wider">
                 <th className="px-5 py-4 w-14 text-center">
-                  {isRTL ? "الفاتورة" : "Invoice"}
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={toggleSelectAll}
+                      className={`flex h-5 w-5 items-center justify-center rounded-md border transition-all duration-150 cursor-pointer ${
+                        filteredCustomers.length > 0 && selectedCustomerIds.length === filteredCustomers.length
+                          ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm shadow-emerald-500/20'
+                          : 'border-gray-300 dark:border-zinc-700 bg-white dark:bg-[#151c2c] text-transparent hover:border-emerald-400'
+                      }`}
+                      title={isRTL ? "تحديد الكل" : "Select All"}
+                    >
+                      <Check className="h-3 w-3 stroke-[3]" />
+                    </button>
+                  </div>
                 </th>
                 <th className="px-5 py-4 font-sans font-bold">{UI.tableName}</th>
                 <th className="px-5 py-4 font-sans font-bold">{UI.tablePhone}</th>
@@ -1602,37 +1850,25 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
                     }
 
                     return (
-                      <motion.tr
-                        layoutId={`customer-row-${customer.id}`}
+                      <tr
                         key={customer.id}
-                        className="hover:bg-gray-50/[0.4] dark:hover:bg-zinc-900/30 transition-colors duration-150 group"
+                        className="hover:bg-gray-50/[0.4] dark:hover:bg-zinc-900/30 transition-colors duration-150 group border-b border-gray-100 dark:border-zinc-800/40"
                       >
-                        {/* Shipping invoice print trigger */}
-                        <td className="px-5 py-4.5 text-center font-sans">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              // Retrieve latest order or create representative invoice values from customer logs
-                              const latestOrder = customer.ordersList && customer.ordersList.length > 0 
-                                ? customer.ordersList[0] 
-                                : {
-                                    id: `CST-${customer.phone.slice(-6)}`,
-                                    customerName: customer.name,
-                                    phone: customer.phone,
-                                    province: customer.province,
-                                    product: customer.favoriteProduct,
-                                    price: customer.totalSpent,
-                                    status: 'confirmed' as const,
-                                    date: customer.lastOrderDate,
-                                  };
-                              setSelectedInvoiceOrder(latestOrder);
-                              setIsInvoiceOpen(true);
-                            }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 dark:text-indigo-400 transition-colors cursor-pointer"
-                            title={isRTL ? "عرض وطباعة بوليصة الشحن" : "View & Print Shipping Invoice"}
-                          >
-                            <Printer className="h-4 w-4" />
-                          </button>
+                        {/* Customer check toggle */}
+                        <td className="px-5 py-4.5 text-center">
+                          <div className="flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => toggleSelectCustomer(customer.id)}
+                              className={`flex h-5 w-5 items-center justify-center rounded-md border transition-all duration-150 cursor-pointer ${
+                                selectedCustomerIds.includes(customer.id)
+                                  ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm shadow-emerald-500/20'
+                                  : 'border-gray-300 dark:border-zinc-700 bg-white dark:bg-[#151c2c] text-transparent hover:border-emerald-400'
+                              }`}
+                            >
+                              <Check className="h-3 w-3 stroke-[3]" />
+                            </button>
+                          </div>
                         </td>
 
                         {/* Complete name card */}
@@ -1704,14 +1940,22 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
                             {customer.marketingTag}
                           </span>
                         </td>
-                      </motion.tr>
+                      </tr>
                     );
                   })
                 ) : (
                   <tr>
                     <td colSpan={9} className="px-5 py-12 text-center text-gray-400 dark:text-gray-500 font-sans text-xs">
-                      <AlertCircle className="h-7 w-7 text-gray-300 dark:text-gray-700 mx-auto mb-2" />
-                      {UI.noCustomersFound}
+                      <AlertCircle className="h-7 w-7 text-gray-300 dark:text-gray-750 mx-auto mb-2.5 animate-bounce" style={{ animationDuration: '3s' }} />
+                      <div className="mb-3.5 font-sans font-medium text-gray-405 dark:text-zinc-400">{UI.noCustomersFound}</div>
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-150 border border-indigo-100 text-indigo-600 dark:bg-zinc-900/40 dark:hover:bg-zinc-800 dark:text-indigo-400 dark:border-zinc-800 px-4 py-2 text-xs font-bold transition-all duration-200 cursor-pointer shadow-xs active:scale-95"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>{UI.reset}</span>
+                      </button>
                     </td>
                   </tr>
                 )}
@@ -1721,10 +1965,10 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
         </div>
         
         {/* Pagination Bar */}
-        {totalPages > 1 && (
+        {filteredCustomers.length > 0 && (
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 bg-slate-50/50 dark:bg-zinc-950/20 border-t border-indigo-100 dark:border-zinc-800/50">
-            {/* Page Info text */}
-            <div className="text-xs font-bold text-gray-500 dark:text-zinc-400">
+            {/* Page Size & Info */}
+            <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-gray-500 dark:text-zinc-400">
               {isRTL ? (
                 <span>
                   عرض <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> إلى <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{endIndex}</strong> من أصل <strong className="font-extrabold text-[#0c0f17] dark:text-white">{filteredCustomers.length}</strong> عميل
@@ -1734,102 +1978,124 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
                   Showing <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> to <strong className="text-indigo-650 dark:text-indigo-400 font-bold">{endIndex}</strong> of <strong className="font-extrabold text-[#0c0f17] dark:text-white">{filteredCustomers.length}</strong> customers
                 </span>
               )}
+
+              <div className="flex items-center gap-1.5 border-l pl-4 border-indigo-150/40 dark:border-zinc-800 rtl:border-l-0 rtl:pl-0 rtl:border-r rtl:pr-4">
+                <span>{isRTL ? "عدد النتائج للصفحة:" : "Show per page:"}</span>
+                <select
+                  value={itemsPerPage}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setItemsPerPage(val);
+                    setCurrentPage(1);
+                  }}
+                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs text-gray-700 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={500}>500</option>
+                  <option value={999999}>{isRTL ? "الكل" : "Show All"}</option>
+                </select>
+              </div>
             </div>
 
             {/* Pagination buttons */}
-            <div className="flex items-center gap-1.5" dir="ltr">
-              {/* First Page */}
-              <button
-                type="button"
-                onClick={() => setCurrentPage(1)}
-                disabled={safeCurrentPage === 1}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
-                title={isRTL ? "الصفحة الأولى" : "First Page"}
-              >
-                <ChevronsLeft className="h-4 w-4" />
-              </button>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1.5" dir="ltr">
+                {/* First Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(1)}
+                  disabled={safeCurrentPage === 1}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={isRTL ? "الصفحة الأولى" : "First Page"}
+                >
+                  <ChevronsLeft className="h-4 w-4" />
+                </button>
 
-              {/* Prev Page */}
-              <button
-                type="button"
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={safeCurrentPage === 1}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
-                title={isRTL ? "الصفحة السابقة" : "Previous Page"}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
+                {/* Prev Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={safeCurrentPage === 1}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={isRTL ? "الصفحة السابقة" : "Previous Page"}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
 
-              {/* Page Numbers Block */}
-              {(() => {
-                const pages: (number | string)[] = [];
-                if (totalPages <= 5) {
-                  for (let i = 1; i <= totalPages; i++) pages.push(i);
-                } else {
-                  pages.push(1);
-                  const start = Math.max(2, safeCurrentPage - 1);
-                  const end = Math.min(totalPages - 1, safeCurrentPage + 1);
-                  
-                  if (start > 2) {
-                    pages.push('...');
+                {/* Page Numbers Block */}
+                {(() => {
+                  const pages: (number | string)[] = [];
+                  if (totalPages <= 5) {
+                    for (let i = 1; i <= totalPages; i++) pages.push(i);
+                  } else {
+                    pages.push(1);
+                    const start = Math.max(2, safeCurrentPage - 1);
+                    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+                    
+                    if (start > 2) {
+                      pages.push('...');
+                    }
+                    for (let i = start; i <= end; i++) {
+                      pages.push(i);
+                    }
+                    if (end < totalPages - 1) {
+                      pages.push('...');
+                    }
+                    pages.push(totalPages);
                   }
-                  for (let i = start; i <= end; i++) {
-                    pages.push(i);
-                  }
-                  if (end < totalPages - 1) {
-                    pages.push('...');
-                  }
-                  pages.push(totalPages);
-                }
 
-                return pages.map((page, idx) => {
-                  if (typeof page === 'string') {
+                  return pages.map((page, idx) => {
+                    if (typeof page === 'string') {
+                      return (
+                        <span key={`ell-${idx}`} className="px-1 text-xs text-gray-400 select-none">
+                          ...
+                        </span>
+                      );
+                    }
+                    const isCurrent = page === safeCurrentPage;
                     return (
-                      <span key={`ell-${idx}`} className="px-1 text-xs text-gray-400 select-none">
-                        ...
-                      </span>
+                      <button
+                        key={`page-${page}`}
+                        type="button"
+                        onClick={() => setCurrentPage(page as number)}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
+                          ${isCurrent 
+                            ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
+                            : 'border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 hover:border-indigo-200'
+                          }`}
+                      >
+                        {page}
+                      </button>
                     );
-                  }
-                  const isCurrent = page === safeCurrentPage;
-                  return (
-                    <button
-                      key={`page-${page}`}
-                      type="button"
-                      onClick={() => setCurrentPage(page as number)}
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
-                        ${isCurrent 
-                          ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
-                          : 'border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 hover:border-indigo-200'
-                        }`}
-                    >
-                      {page}
-                    </button>
-                  );
-                });
-              })()}
+                  });
+                })()}
 
-              {/* Next Page */}
-              <button
-                type="button"
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={safeCurrentPage === totalPages}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
-                title={isRTL ? "الصفحة التالية" : "Next Page"}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+                {/* Next Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={isRTL ? "الصفحة التالية" : "Next Page"}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
 
-              {/* Last Page */}
-              <button
-                type="button"
-                onClick={() => setCurrentPage(totalPages)}
-                disabled={safeCurrentPage === totalPages}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
-                title={isRTL ? "الصفحة الأخيرة" : "Last Page"}
-              >
-                <ChevronsRight className="h-4 w-4" />
-              </button>
-            </div>
+                {/* Last Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={safeCurrentPage === totalPages}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={isRTL ? "الصفحة الأخيرة" : "Last Page"}
+                >
+                  <ChevronsRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1850,7 +2116,9 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
               <p className="font-sans text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
                 {isExternalCampaignMode 
                   ? (isRTL ? "استهدف قائمة خارجية مستوردة من شيت إكسل/CSV فقط ولا يتم تخزينهم بنظامك." : "Target custom lead sheets imported from external Excel files without catalog overhead.")
-                  : (isRTL ? `سيتم استهداف عملاء الفلترة الحالية: ${filteredCustomers.length} عميل` : `Your message targets selected system profiles: ${filteredCustomers.length} customer(s).`)
+                  : (selectedCustomerIds.length > 0
+                      ? (isRTL ? `سيتم استهداف العملاء المحددين فقط: ${selectedCustomerIds.length} عميل محدد 🎯` : `Targeting only checked clients: ${selectedCustomerIds.length} selected customer(s) 🎯`)
+                      : (isRTL ? `سيتم استهداف جميع عملاء التصفية (حدد عملاء معينين عبر خانة ✅ بالجدول): ${filteredCustomers.length} عميل` : `Targeting all filtered profiles (Check specific ones in table ✅ to restrict): ${filteredCustomers.length} customer(s).`))
                 }
               </p>
             </div>
@@ -2009,7 +2277,9 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
           </div>
         )}
 
+        {/* Webhook Test controls visually hidden from the UI as requested */}
         <form onSubmit={handleLaunchCampaign} className="space-y-4">
+
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <label className="font-sans text-xs font-extrabold text-[#0c0f17] dark:text-white uppercase tracking-wider block">
@@ -2083,13 +2353,103 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
               exit={{ height: 0, opacity: 0 }}
               className="mt-4 overflow-hidden"
             >
-              <div className="rounded-2xl bg-rose-500/10 dark:bg-rose-500/5 border border-rose-500/20 p-4.5 text-xs text-rose-800 dark:text-rose-400 font-bold flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
-                <span>
-                  {isRTL 
-                    ? `❌ فشل إرسال البيانات للويب هوك: ${campaignError}` 
-                    : `❌ Webhook delivery failed: ${campaignError}`}
-                </span>
+              <div className="rounded-3xl border border-rose-200/80 bg-[#fffafb] p-5 dark:border-rose-950/40 dark:bg-rose-955/5 text-start space-y-4 shadow-sm">
+                {/* Header message */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2 text-rose-800 dark:text-rose-400 font-bold text-xs sm:text-sm">
+                    <AlertCircle className="h-5 w-5 text-rose-500 shrink-0" />
+                    <span>
+                      {isRTL 
+                        ? `فشل اتصال الويب هوك أثناء إرسال الحملة: ${campaignError.includes("404") ? "تأكد من تنشيط مسار n8n" : campaignError}` 
+                        : `Webhook connection failed during campaign launch: ${campaignError}`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCampaignError(null)}
+                    className="p-1 rounded-full text-rose-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-100/40 transition cursor-pointer shrink-0"
+                  >
+                    <X className="h-4.5 w-4.5" />
+                  </button>
+                </div>
+
+                {/* Arabic Active Workflow Checklist Card */}
+                {isRTL ? (
+                  <div className="rounded-2xl bg-amber-500/[0.03] border border-amber-500/20 p-4 space-y-3.5 font-sans">
+                    <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 text-xs font-black uppercase tracking-wide">
+                      <Zap className="h-4 w-4 text-amber-500 animate-pulse" />
+                      <span>💡 دليل حل مشكلة الاتصال بعد تنشيط (Activate) مسار n8n:</span>
+                    </div>
+
+                    <div className="space-y-3.5 text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
+                      {/* Substep 1 */}
+                      <div className="flex items-start gap-2.5">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 text-[10px] font-black shrink-0 mt-0.5">١</span>
+                        <div>
+                          <p className="font-bold text-[#0c0f17] dark:text-zinc-100">قم بإغلاق/تعطيل "وضع الاختبار التجريبي (Test Mode)" في هذه الصفحة:</p>
+                          <p className="text-gray-500 dark:text-gray-400 text-[11px] mt-0.5">
+                            بما أنك قمت بتفعيل (Activate) مسار العمل على n8n، فإن n8n سيستمع الآن فقط إلى الرابط الفعلي <code className="bg-gray-100 dark:bg-gray-800 px-1 py-0.5 rounded text-[10px] font-mono">/webhook/</code>.
+                            يرجى التأكد من أن <strong>مفتاح مجس وضع الاختبار التجريبي (الخيار البرتقالي المتردد في الأعلى) مغلق (OFF) تماماً</strong> لمنع توجيه طلباتك بشكل خاطئ إلى المسار الموقوف <code className="bg-gray-100 dark:bg-gray-800 px-1 py-0.5 rounded text-[10px] font-mono">/webhook-test/</code> والذي يسبب الخطأ 404 الشهير.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Substep 2 */}
+                      <div className="flex items-start gap-2.5">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 text-[10px] font-black shrink-0 mt-0.5">٢</span>
+                        <div>
+                          <p className="font-bold text-[#0c0f17] dark:text-zinc-100">تأكد من تطابق كلمة المسار (Path) في n8n:</p>
+                          <p className="text-gray-500 dark:text-gray-400 text-[11px] mt-0.5">
+                            الرابط المستخدم بالتطبيق بشكل افتراضي ينتهي بـ <code className="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-[10px] font-mono">datam</code>.
+                            افتح عقدة الـ Webhook في n8n وتأكد من كتابة كلمة <code className="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-[10px] font-mono">datam</code> بالضبط في مربع الـ <strong>Path</strong>.
+                            أو ببساطة انسخ الرابط الفعلي بالكامل الذي تولده لك n8n وضعه في قسم <strong>الإعدادات</strong> في التطبيق وثبته (Save).
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Substep 3 */}
+                      <div className="flex items-start gap-2.5">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 text-[10px] font-black shrink-0 mt-0.5">٣</span>
+                        <div>
+                          <p className="font-bold text-[#0c0f17] dark:text-zinc-100">جرب "فحص الاتصال الفوري" في لوحة الحالة:</p>
+                          <p className="text-gray-500 dark:text-gray-400 text-[11px] mt-0.5">
+                            في أعلى الصفحة الرئيسية، وفرنا لك شريط حالة ذكي يقوم بإرسال نبضة اختبارية فحصية، استخدمه فوراً للتأكد من زوال الحظر عن الـ Webhook الخاص بك، وعند تحوله للون الأخضر "نشط (عبر السيرفر)" تكون جاهزاً لإطلاق الحملة بأمان تام.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[#fffcf5] border border-amber-500/20 p-4 space-y-3 font-sans">
+                    <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 text-xs font-black uppercase tracking-wide">
+                      <Zap className="h-4 w-4 text-amber-500 animate-pulse" />
+                      <span>💡 Active Production-Mode n8n Webhook Troubleshooting Steps:</span>
+                    </div>
+
+                    <div className="space-y-3.5 text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
+                      <div className="flex items-start gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 text-[10px] font-black shrink-0 mt-0.5">1</span>
+                        <div>
+                          <p className="font-bold">Disable the "Webhook Event Test Mode" toggle in this tab:</p>
+                          <p className="text-gray-500 dark:text-gray-400 text-[11px] mt-0.5">
+                            Since you configured and Activated the n8n workflow, n8n now only listens on the production endpoint (<code className="font-mono text-[10px]">/webhook/</code>).
+                            Make sure you keep the <strong>orange Test Mode toggle details turned OFF</strong> so that the app doesn't accidentally redirect your campaign payload to the deactivated <code className="font-mono text-[10px]">/webhook-test/</code> endpoint (which triggers 404 error).
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 text-[10px] font-black shrink-0 mt-0.5">2</span>
+                        <div>
+                          <p className="font-bold">Match your Webhook node Path inside n8n:</p>
+                          <p className="text-gray-500 dark:text-gray-400 text-[11px] mt-0.5">
+                            The app defaults to sending to the path slug `<code className="font-mono text-[10px]">datam</code>`. Inside your n8n workflow builder Webhook node, verify the <strong>Path</strong> value is set exactly to `<code className="font-mono text-[10px]">datam</code>`. Alternatively, copy n8n's exact URL of your choice and paste it under the CRM Settings tab.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </motion.div>
           )}
@@ -2263,4 +2623,6 @@ export default function CustomersView({ language, orders, marketingWebhookUrl }:
       />
     </div>
   );
-}
+});
+
+export default CustomersView;

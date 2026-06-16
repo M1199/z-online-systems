@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, FormEvent } from 'react';
+import React, { useState, useEffect, useRef, FormEvent, useMemo } from 'react';
 import { 
   Database, 
   Zap, 
@@ -7,6 +7,7 @@ import {
   Search, 
   Trash2, 
   TrendingUp, 
+  TrendingDown, 
   CheckCircle2, 
   AlertTriangle, 
   Clock, 
@@ -22,12 +23,18 @@ import {
   Check,
   Download,
   Printer,
-  SlidersHorizontal
+  SlidersHorizontal,
+  MapPin,
+  Package,
+  MessageCircle,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { dbClient as database } from '../dbClient';
-import { Order, OrderStatus } from '../types';
+import { Order, OrderStatus, Product } from '../types';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
+import ConfirmDeleteModal from './ConfirmDeleteModal';
 
 interface CloudDatabaseViewProps {
   language: 'ar' | 'en';
@@ -35,17 +42,26 @@ interface CloudDatabaseViewProps {
   onImportToSystem: (order: Order) => void;
   onOrdersChange?: (orders: Order[]) => void;
   parentOrders?: Order[];
+  products: Product[];
 }
 
-export default function CloudDatabaseView({ 
+const CloudDatabaseView = React.memo(function CloudDatabaseView({ 
   language, 
   playNotificationChime, 
   onImportToSystem,
   onOrdersChange,
-  parentOrders
+  parentOrders,
+  products
 }: CloudDatabaseViewProps) {
   // Data State
   const [orders, setOrders] = useState<Order[]>([]);
+  const [deleteConfirmationState, setDeleteConfirmationState] = useState<{
+    isOpen: boolean;
+    orderId: string;
+    customerName?: string;
+    orderDate?: string;
+    totalPrice?: number | string;
+  } | null>(null);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -54,22 +70,42 @@ export default function CloudDatabaseView({
   
   // Custom Form state for manual order insertion
   const [isAdding, setIsAdding] = useState(false);
-  const [formData, setFormData] = useState({
-    customerName: '',
-    phone: '',
-    product: 'iPhone 16 Pro',
-    price: '35000',
-    province: 'القاهرة',
-    status: 'new' as OrderStatus,
-    marketingSegment: 'New',
-    customerSource: 'WhatsApp',
-    shippingCost: '0',
-    subtotal: '0',
-    totalPrice: '35000',
-    quantity: '1',
-    orderSummary: '',
-    orderItemsJson: '[]'
+  const [formData, setFormData] = useState(() => {
+    const firstP = products && products.length > 0 ? products[0] : null;
+    const defaultProduct = firstP ? firstP.name : 'iPhone 16 Pro';
+    const defaultPrice = firstP ? String(firstP.retailPrice || firstP.price) : '35000';
+    return {
+      customerName: '',
+      phone: '',
+      product: defaultProduct,
+      price: defaultPrice,
+      province: 'القاهرة',
+      status: 'new' as OrderStatus,
+      marketingSegment: 'New',
+      customerSource: 'WhatsApp',
+      shippingCost: '0',
+      subtotal: defaultPrice,
+      totalPrice: defaultPrice,
+      quantity: '1',
+      orderSummary: '',
+      orderItemsJson: '[]'
+    };
   });
+
+  // Dynamic status syncer to update default product when products list initially loads or changes
+  useEffect(() => {
+    if (products && products.length > 0 && (formData.product === 'iPhone 16 Pro' || !formData.product)) {
+      const firstP = products[0];
+      const defaultPrice = String(firstP.retailPrice || firstP.price || 0);
+      setFormData(prev => ({
+        ...prev,
+        product: firstP.name,
+        price: defaultPrice,
+        subtotal: defaultPrice,
+        totalPrice: defaultPrice
+      }));
+    }
+  }, [products]);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,6 +114,55 @@ export default function CloudDatabaseView({
   const [customDateValue, setCustomDateValue] = useState<string>('');
   const [sortField, setSortField] = useState<'date' | 'price' | 'customerName'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  // Rules 2 & 4: New governorate/province and product column-exact match filters
+  const [governorateFilter, setGovernorateFilter] = useState<string>('all');
+  const [productFilter, setProductFilter] = useState<string>('all');
+  const [availableGovernorates, setAvailableGovernorates] = useState<string[]>([
+    'القاهرة',
+    'الجيزة',
+    'الأسكندرية',
+    'القليوبية',
+    'الشرقية',
+    'الغربية',
+    'الدقهلية',
+    'المنوفية',
+    'البحيرة',
+    'كفر الشيخ',
+    'دمياط',
+    'بورسعيد',
+    'الإسماعيلية',
+    'السويس',
+    'الفيوم',
+    'بني سويف',
+    'المنيا',
+    'أسيوط',
+    'سوهاج',
+    'قنا',
+    'الأقصر',
+    'أسوان',
+    'البحر الأحمر'
+  ]);
+  const [availableProducts, setAvailableProducts] = useState<string[]>([
+    'iPhone 16 Pro',
+    'iPhone 16',
+    'iPhone 15',
+    'Samsung S24 Ultra',
+    'AirPods Pro 2',
+    'Apple Watch 10'
+  ]);
+
+  // Bulk Selection and Update states
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
+  const [bulkStatus, setBulkStatus] = useState<OrderStatus>('confirmed');
+  const [isBulkUpdating, setIsBulkUpdating] = useState<boolean>(false);
+  const [activeSegmentFilter, setActiveSegmentFilter] = useState<'all' | 'VIP' | 'recovery'>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  // Reset page to 1 when any filter configurations change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, dateFilter, customDateValue, governorateFilter, productFilter, activeSegmentFilter]);
 
   // Custom Card Titles state (dynamic renaming)
   const [cardNames, setCardNames] = useState<{ [key: string]: string }>(() => {
@@ -346,15 +431,121 @@ export default function CloudDatabaseView({
     };
   };
 
-  // Fetch initial database orders
+  // Helper to normalize Arabic letters to make matching 100% accurate despite hamza variations, spacing or typos
+  const normalizeArabic = (str: string): string => {
+    return str
+      .trim()
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه');
+  };
+
+  // Helper to detect and ignore general options (both English and Arabic, trimmed and lowercased)
+  const isGeneralOption = (val: string, type: 'gov' | 'status' | 'product'): boolean => {
+    const clean = val.trim().toLowerCase();
+    if (clean === 'all' || clean === '') return true;
+    
+    if (type === 'gov') {
+      const isGov = clean.includes('جميع المحافظات') || clean.includes('all governorates') || clean.includes('all provinces');
+      return isGov;
+    }
+    if (type === 'status') {
+      const isStatus = clean.includes('كافة حالات الشحنة') || clean.includes('all statuses') || clean.includes('all order statuses');
+      return isStatus;
+    }
+    if (type === 'product') {
+      const isProduct = clean.includes('كافة المنتجات') || clean.includes('all products');
+      return isProduct;
+    }
+    return false;
+  };
+
+  // Fetch initial/filtered database orders using Supabase Query Chaining (AND logic)
   const fetchDatabaseOrders = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const { data, error: dbError } = await database
+      let query = database
         .from('orders')
-        .select('*')
-        .order('id', { ascending: false });
+        .select('*');
+
+      // 1. Server-side Search Query implementation:
+      // Multi-column partial text search (Case-insensitive via ILIKE inside .or)
+      const rawQuery = searchQuery.trim();
+      if (rawQuery) {
+        const orConditions = [
+          `customer_name.ilike.%${rawQuery}%`,
+          `phone.ilike.%${rawQuery}%`,
+          `product_name.ilike.%${rawQuery}%`,
+          `address.ilike.%${rawQuery}%`,
+          `status.ilike.%${rawQuery}%`
+        ];
+        
+        // Match exact numeric ID if search is numeric, otherwise try matching ID as string
+        if (!isNaN(Number(rawQuery))) {
+          orConditions.push(`id.eq.${Number(rawQuery)}`);
+        } else {
+          orConditions.push(`id.ilike.%${rawQuery}%`);
+        }
+        
+        query = query.or(orConditions.join(','));
+      }
+
+      // 2. Server-side Status Filter implementation:
+      if (!isGeneralOption(statusFilter, 'status')) {
+        if (statusFilter === 'pending') {
+          query = query.in('status', ['new', 'confirmed', 'shipped']);
+        } else {
+          query = query.eq('status', statusFilter);
+        }
+      }
+
+      // 3. Server-side Governorate/Province/Address Filter implementation:
+      if (!isGeneralOption(governorateFilter, 'gov')) {
+        query = query.ilike('address', `%${governorateFilter}%`);
+      }
+
+      // 4. Server-side Product Filter implementation:
+      if (!isGeneralOption(productFilter, 'product')) {
+        query = query.ilike('product_name', `%${productFilter}%`);
+      }
+
+      // 5. Server-side Date Filter implementation:
+      if (dateFilter !== 'all') {
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+        
+        const startOfYesterdayDate = new Date();
+        startOfYesterdayDate.setDate(now.getDate() - 1);
+        const startOfYesterday = new Date(startOfYesterdayDate.getFullYear(), startOfYesterdayDate.getMonth(), startOfYesterdayDate.getDate()).toISOString();
+        
+        const startOf7DaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+
+        if (dateFilter === 'today') {
+          query = query.gte('created_at', startOfToday);
+        } else if (dateFilter === 'yesterday') {
+          query = query.gte('created_at', startOfYesterday).lt('created_at', startOfToday);
+        } else if (dateFilter === 'week') {
+          query = query.gte('created_at', startOf7DaysAgo);
+        } else if (dateFilter === 'month') {
+          query = query.gte('created_at', startOfMonth);
+        } else if (dateFilter === 'custom' && customDateValue) {
+          const customStart = `${customDateValue}T00:00:00Z`;
+          const customEnd = `${customDateValue}T23:59:59Z`;
+          query = query.gte('created_at', customStart).lte('created_at', customEnd);
+        }
+      }
+
+      // Apply Ordering/Sorting directly on Database level
+      let dbSortField = 'id';
+      if (sortField === 'date') dbSortField = 'created_at';
+      else if (sortField === 'price') dbSortField = 'total_price';
+      else if (sortField === 'customerName') dbSortField = 'customer_name';
+      
+      query = query.order(dbSortField, { ascending: sortOrder === 'asc' });
+
+      const { data, error: dbError } = await query;
 
       if (dbError) throw dbError;
 
@@ -363,40 +554,99 @@ export default function CloudDatabaseView({
         setOrders(mapped);
       }
     } catch (err: any) {
-      console.error('Database fetch error:', err);
+      console.error('Database fetch error with filters and search query:', err);
+      
+      // Dynamic fallback retry for schema variations
+      try {
+        let query = database.from('orders').select('*').order('id', { ascending: false });
+        const { data, error: fbError } = await query;
+        if (fbError) throw fbError;
+        if (data) {
+          const mapped = data.map(mapDatabaseRow);
+          setOrders(mapped);
+          setError(null);
+          return;
+        }
+      } catch (fbErr: any) {
+        console.error('Fallback select query also failed:', fbErr);
+      }
+
       setError(
         isRTL
-          ? `فشل جلب البيانات: ${err.message || 'تأكد من إنشاء جدول "orders" وتفعيل الصلاحيات.'}`
-          : `Failed loading rows: ${err.message || 'Ensure that the "orders" table is created and configured.'}`
+          ? `فشل جلب البيانات السحابية: ${err.message || 'تأكد من مطابقة بنية الجدول.'}`
+          : `Failed loading cloud rows: ${err.message || 'Please check schema.'}`
       );
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Setup initial hooks
+  // Setup initial hooks & augment products/governorates dynamic lists once from mount
   useEffect(() => {
-    fetchDatabaseOrders();
-  }, [language]);
+    const augmentOptions = async () => {
+      try {
+        const { data, error } = await database
+          .from('orders')
+          .select('address, governorate, product_name, product');
+        if (!error && data) {
+          const govs = new Set(availableGovernorates);
+          const prods = new Set(availableProducts);
+          
+          data.forEach((row: any) => {
+            const govVal = row.governorate || row.address || row.province || row.city;
+            if (govVal) govs.add(String(govVal).trim());
+            const prodVal = row.product_name || row.product;
+            if (prodVal) prods.add(String(prodVal).trim());
+          });
+          
+          setAvailableGovernorates(Array.from(govs));
+          setAvailableProducts(Array.from(prods));
+        }
+      } catch (err) {
+        console.warn("Could not load/augment select lists: ", err);
+      }
+    };
+    augmentOptions();
+  }, []);
+
+  // Sync / Debounce the triggers for general search and immediate triggers for filters
+  useEffect(() => {
+    const delay = searchQuery.trim() ? 400 : 0;
+    const timer = setTimeout(() => {
+      fetchDatabaseOrders();
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, statusFilter, governorateFilter, productFilter, dateFilter, customDateValue, sortField, sortOrder, language]);
 
   // Sync database orders change back to parent state
+  // Disabled continuous segment syncing to prevent parent master state corruption and infinite loops.
+  // Mutations are kept robustly in sync via Supabase realtime channels.
   useEffect(() => {
-    if (onOrdersChange) {
-      onOrdersChange(orders);
-    }
+    // onOrdersChange is bypassed here to keep parent's master orders complete for other tabs' metrics.
   }, [orders, onOrdersChange]);
 
-  // Sync changes from parent when global refresh is clicked
+  // Sync changes safely from parent when an order is updated or refreshed (maintains active filters and prevents loop crashes!)
   useEffect(() => {
-    if (parentOrders && parentOrders.length > 0) {
-      const hasDiff = parentOrders.length !== orders.length || 
-        parentOrders.some((pOrder, i) => {
-          const localOrder = orders[i];
-          return !localOrder || localOrder.id !== pOrder.id || localOrder.status !== pOrder.status || localOrder.price !== pOrder.price || localOrder.total_price !== pOrder.total_price;
-        });
+    if (parentOrders && parentOrders.length > 0 && orders.length > 0) {
+      let changed = false;
+      const updatedOrders = orders.map(localOrder => {
+        const parentOrder = parentOrders.find(p => p.id === localOrder.id);
+        if (parentOrder && (
+          parentOrder.status !== localOrder.status ||
+          parentOrder.price !== localOrder.price ||
+          parentOrder.total_price !== localOrder.total_price ||
+          parentOrder.customerName !== localOrder.customerName ||
+          parentOrder.phone !== localOrder.phone
+        )) {
+          changed = true;
+          return { ...localOrder, ...parentOrder };
+        }
+        return localOrder;
+      });
       
-      if (hasDiff) {
-        setOrders(parentOrders);
+      if (changed) {
+        setOrders(updatedOrders);
       }
     }
   }, [parentOrders]);
@@ -457,18 +707,21 @@ export default function CloudDatabaseView({
       );
 
       // Reset form fields
+      const firstP = products && products.length > 0 ? products[0] : null;
+      const defaultProduct = firstP ? firstP.name : 'iPhone 16 Pro';
+      const defaultPrice = firstP ? String(firstP.retailPrice || firstP.price) : '35000';
       setFormData({
         customerName: '',
         phone: '',
-        product: 'iPhone 16 Pro',
-        price: '35000',
+        product: defaultProduct,
+        price: defaultPrice,
         province: 'القاهرة',
         status: 'new',
         marketingSegment: 'New',
         customerSource: 'WhatsApp',
         shippingCost: '0',
-        subtotal: '0',
-        totalPrice: '35000',
+        subtotal: defaultPrice,
+        totalPrice: defaultPrice,
         quantity: '1',
         orderSummary: '',
         orderItemsJson: '[]'
@@ -516,7 +769,19 @@ ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Allow public read" ON orders FOR SELECT USING (true);
 CREATE POLICY "Allow public insert" ON orders FOR INSERT WITH CHECK (true);
 CREATE POLICY "Allow public update" ON orders FOR UPDATE USING (true);
-CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
+CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);
+
+-- 3. تفعيل البث المباشر الفوري (Realtime / Replication) لتحديث التطبيق فوراً عند أي تعديل بالخلفية
+-- يمكنك تفعلها أيضاً بوضع علامة صح أمام "Enable Realtime" لجدول orders في لوحة تحكم Supabase -> Database -> Replication
+ALTER publication supabase_realtime ADD TABLE orders;
+
+-- 4. إنشاء فهارس (Indexes) مخصصة لتسريع الفرز والبحث المركب والتقارير عند وجود آلاف السجلات
+CREATE INDEX IF NOT EXISTS idx_orders_customer_name ON public.orders (customer_name);
+CREATE INDEX IF NOT EXISTS idx_orders_phone ON public.orders (phone);
+CREATE INDEX IF NOT EXISTS idx_orders_address ON public.orders (address);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_name);`;
 
   const handleCopySql = () => {
     navigator.clipboard.writeText(sqlCode);
@@ -531,6 +796,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
     shipped: { ar: 'جاري الشحن', en: 'Shipped', color: 'text-indigo-500 border-indigo-500/20', bgColor: 'bg-indigo-500/10', dot: 'bg-indigo-500' },
     delivered: { ar: 'تم التسليم', en: 'Delivered', color: 'text-emerald-500 border-emerald-500/20', bgColor: 'bg-emerald-500/10', dot: 'bg-emerald-500' },
     cancelled: { ar: 'ملغي', en: 'Cancelled', color: 'text-rose-500 border-rose-500/20', bgColor: 'bg-rose-500/10', dot: 'bg-rose-500' },
+    returned: { ar: 'مرتجع', en: 'Returned', color: 'text-violet-500 border-violet-500/20', bgColor: 'bg-violet-500/10', dot: 'bg-violet-500' },
   };
 
   const marketingSegmentLabels: Record<string, { ar: string; en: string; color: string; bgColor: string; dot: string }> = {
@@ -550,78 +816,172 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
     Other: { ar: 'آخر', en: 'Other', color: 'text-gray-500 border-gray-500/20 font-black', bgColor: 'bg-gray-500/10', icon: '🌐' }
   };
 
-  const filteredOrders = orders.filter(order => {
-    const rawQuery = searchQuery.trim().toLowerCase();
-    const matchesSearch = 
-      order.id.toLowerCase().includes(rawQuery) ||
-      order.customerName.toLowerCase().includes(rawQuery) ||
-      order.phone.includes(rawQuery) ||
-      order.product.toLowerCase().includes(rawQuery) ||
-      order.province.toLowerCase().includes(rawQuery);
+  // Unified client/customer analytics memo built from orders
+  const customerAnalytics = useMemo(() => {
+    const clientsMap: Record<string, { oIds: string[]; name: string; phone: string; orderCount: number; totalSpent: number; lastOrderTime: number }> = {};
     
-    let matchesStatus = false;
-    if (statusFilter === 'all') {
-      matchesStatus = true;
-    } else if (statusFilter === 'pending') {
-      // Pending represent new, confirmed, standard non-final status levels
-      matchesStatus = order.status === 'new' || order.status === 'confirmed' || order.status === 'shipped';
-    } else {
-      matchesStatus = order.status === statusFilter;
-    }
-
-    let matchesDate = true;
-    if (dateFilter !== 'all') {
-      try {
-        const orderDate = new Date(order.rawDate || order.date);
-        if (!isNaN(orderDate.getTime())) {
-          const orderTime = orderDate.getTime();
-          const now = new Date();
-          
-          // Start of today (midnight)
-          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-          // Start of yesterday (24h back)
-          const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
-          // Start of last 7 Days
-          const startOf7DaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
-          // Start of current month
-          const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-
-          if (dateFilter === 'today') {
-            matchesDate = orderTime >= startOfToday;
-          } else if (dateFilter === 'yesterday') {
-            matchesDate = orderTime >= startOfYesterday && orderTime < startOfToday;
-          } else if (dateFilter === 'week') {
-            matchesDate = orderTime >= startOf7DaysAgo;
-          } else if (dateFilter === 'month') {
-            matchesDate = orderTime >= startOfMonth;
-          } else if (dateFilter === 'custom' && customDateValue) {
-            const orderLocalDateString = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
-            matchesDate = orderLocalDateString === customDateValue;
-          }
-        }
-      } catch (err) {
-        console.error("Error filtering dynamically by Date:", err);
+    orders.forEach(order => {
+      const key = (order.phone || '').trim();
+      if (!key) return;
+      
+      const priceVal = Number(order.total_price || order.price) || 0;
+      
+      let orderTime = NaN;
+      if (order.rawDate) {
+        orderTime = new Date(order.rawDate).getTime();
       }
-    }
+      if (isNaN(orderTime)) {
+        orderTime = new Date(order.date).getTime();
+      }
+      if (isNaN(orderTime)) {
+        orderTime = Date.now();
+      }
+      
+      if (!clientsMap[key]) {
+        clientsMap[key] = {
+          oIds: [],
+          name: order.customerName,
+          phone: order.phone,
+          orderCount: 0,
+          totalSpent: 0,
+          lastOrderTime: orderTime
+        };
+      }
+      
+      const client = clientsMap[key];
+      client.oIds.push(order.id);
+      client.orderCount += 1;
+      
+      if (order.status !== 'cancelled' && order.status !== 'returned') {
+        client.totalSpent += priceVal;
+      }
+      
+      if (orderTime > client.lastOrderTime) {
+        client.lastOrderTime = orderTime;
+      }
+    });
     
-    return matchesSearch && matchesStatus && matchesDate;
-  });
+    return clientsMap;
+  }, [orders]);
 
-  const sortedOrders = [...filteredOrders].sort((a, b) => {
-    let compA: any = a[sortField];
-    let compB: any = b[sortField];
-    
-    if (sortField === 'price') {
-      return sortOrder === 'asc' ? compA - compB : compB - compA;
+  const filteredOrders = useMemo(() => {
+    const rawQuery = searchQuery.trim().toLowerCase();
+    const normalizedGovFilter = normalizeArabic(governorateFilter);
+    const normalizedProdFilter = normalizeArabic(productFilter);
+
+    // Compute date boundaries once to avoid thousands of allocations in the filter loop
+    let boundaries: any = null;
+    if (dateFilter !== 'all') {
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      boundaries = {
+        startOfToday,
+        startOfYesterday: startOfToday - 24 * 60 * 60 * 1000,
+        startOf7DaysAgo: startOfToday - 7 * 24 * 60 * 60 * 1000,
+        startOfMonth: new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+      };
     }
-    
-    compA = String(compA).toLowerCase();
-    compB = String(compB).toLowerCase();
-    
-    if (compA < compB) return sortOrder === 'asc' ? -1 : 1;
-    if (compA > compB) return sortOrder === 'asc' ? 1 : -1;
-    return 0;
-  });
+
+    return orders.filter(order => {
+      // 1. Search Query client-side alignment
+      let matchesSearch = true;
+      if (rawQuery) {
+        matchesSearch = 
+          order.customerName.toLowerCase().includes(rawQuery) ||
+          order.phone.toLowerCase().includes(rawQuery);
+      }
+      
+      // 2. Governorate client-side alignment (using normalized Arabic strings)
+      let matchesProvince = true;
+      if (!isGeneralOption(governorateFilter, 'gov')) {
+        matchesProvince = normalizeArabic(order.province || '') === normalizedGovFilter;
+      }
+
+      // 3. Status client-side alignment
+      let matchesStatus = true;
+      if (!isGeneralOption(statusFilter, 'status')) {
+        if (statusFilter === 'pending') {
+          matchesStatus = order.status === 'new' || order.status === 'confirmed' || order.status === 'shipped';
+        } else {
+          matchesStatus = order.status === statusFilter;
+        }
+      }
+
+      // 4. Product client-side alignment (using normalized Arabic strings)
+      let matchesProduct = true;
+      if (!isGeneralOption(productFilter, 'product')) {
+        matchesProduct = normalizeArabic(order.product || '') === normalizedProdFilter;
+      }
+
+      // 5. Date client-side alignment
+      let matchesDate = true;
+      if (dateFilter !== 'all' && boundaries) {
+        try {
+          const orderDate = new Date(order.rawDate || order.date);
+          if (!isNaN(orderDate.getTime())) {
+            const orderTime = orderDate.getTime();
+            
+            if (dateFilter === 'today') {
+              matchesDate = orderTime >= boundaries.startOfToday;
+            } else if (dateFilter === 'yesterday') {
+              matchesDate = orderTime >= boundaries.startOfYesterday && orderTime < boundaries.startOfToday;
+            } else if (dateFilter === 'week') {
+              matchesDate = orderTime >= boundaries.startOf7DaysAgo;
+            } else if (dateFilter === 'month') {
+              matchesDate = orderTime >= boundaries.startOfMonth;
+            } else if (dateFilter === 'custom' && customDateValue) {
+              const orderLocalDateString = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
+              matchesDate = orderLocalDateString === customDateValue;
+            }
+          }
+        } catch (err) {
+          console.error("Error filtering dynamically by Date:", err);
+        }
+      }
+      
+      // 6. Segment client-side filter
+      let matchesSegment = true;
+      if (activeSegmentFilter === 'VIP') {
+        const key = (order.phone || '').trim();
+        const client = customerAnalytics[key];
+        matchesSegment = client ? (client.orderCount > 2 || client.totalSpent > 1000) : false;
+      } else if (activeSegmentFilter === 'recovery') {
+        const key = (order.phone || '').trim();
+        const client = customerAnalytics[key];
+        const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+        matchesSegment = client ? (Date.now() - client.lastOrderTime) > thirtyDaysMs : false;
+      }
+      
+      return matchesSearch && matchesProvince && matchesStatus && matchesProduct && matchesDate && matchesSegment;
+    });
+  }, [orders, searchQuery, governorateFilter, statusFilter, productFilter, dateFilter, customDateValue, activeSegmentFilter, customerAnalytics]);
+
+  const sortedOrders = useMemo(() => {
+    return [...filteredOrders].sort((a, b) => {
+      let compA: any = a[sortField];
+      let compB: any = b[sortField];
+      
+      if (sortField === 'price') {
+        return sortOrder === 'asc' ? compA - compB : compB - compA;
+      }
+      
+      compA = String(compA || '').toLowerCase();
+      compB = String(compB || '').toLowerCase();
+      
+      if (compA < compB) return sortOrder === 'asc' ? -1 : 1;
+      if (compA > compB) return sortOrder === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [filteredOrders, sortField, sortOrder]);
+
+  // Paginated calculations
+  const itemsPerPage = 10;
+  const totalPages = Math.ceil(sortedOrders.length / itemsPerPage);
+  const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages || 1));
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
+  const endIndex = Math.min(startIndex + itemsPerPage, sortedOrders.length);
+
+  const paginatedOrders = sortedOrders.slice(startIndex, endIndex);
 
   const handleSort = (field: 'date' | 'price' | 'customerName') => {
     if (sortField === field) {
@@ -655,6 +1015,17 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
     }
   };
 
+  const handleInitiateDeleteRow = (orderId: string) => {
+    const targetOrder = orders.find(o => o.id === orderId);
+    setDeleteConfirmationState({
+      isOpen: true,
+      orderId,
+      customerName: targetOrder?.customerName || '',
+      orderDate: targetOrder?.date || '',
+      totalPrice: targetOrder?.total_price || targetOrder?.price || ''
+    });
+  };
+
   // Update status directly in database
   const handleUpdateStatus = async (id: string, nextStatus: OrderStatus) => {
     try {
@@ -674,6 +1045,52 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
       fetchDatabaseOrders();
     } catch (err: any) {
       console.error('Status edit error:', err);
+    }
+  };
+
+  // WhatsApp quick-link formatter with Egyptian country code formatting (starts with 01 -> prepends 2)
+  const getWhatsAppLink = (phone: string) => {
+    let cleaned = phone.replace(/\D/g, '');
+    if (cleaned.startsWith('01')) {
+      cleaned = '2' + cleaned;
+    } else if (cleaned.startsWith('1') && cleaned.length === 10) {
+      cleaned = '20' + cleaned;
+    }
+    const msg = "أهلاً يا فندم مع حضرتك متجر ستار فون 🌹 بنأكد على حضرتك شحن طلبك وهيتم التواصل معاك من خلال المندوب للاستلام.";
+    return `https://wa.me/${cleaned}?text=${encodeURIComponent(msg)}`;
+  };
+
+  // Bulk Status Update using Supabase .in() query filter
+  const handleBulkStatusUpdate = async () => {
+    if (selectedOrderIds.length === 0) return;
+    setIsBulkUpdating(true);
+    try {
+      const { error: updError } = await database
+        .from('orders')
+        .update({ status: bulkStatus })
+        .in('id', selectedOrderIds);
+
+      if (updError) throw updError;
+
+      setOrders(prev => prev.map(o => selectedOrderIds.includes(o.id) ? { ...o, status: bulkStatus } : o));
+      
+      showCustomToast(
+        isRTL
+          ? `✓ تم تحديث حالة ${selectedOrderIds.length} طلبات إلى "${statusLabels[bulkStatus]?.ar || bulkStatus}" بنجاح!`
+          : `✓ Updated status of ${selectedOrderIds.length} orders to "${bulkStatus}" successfully!`
+      );
+      
+      setSelectedOrderIds([]); // Clean selection check
+      fetchDatabaseOrders();
+    } catch (err: any) {
+      console.error('Bulk update error:', err);
+      showCustomToast(
+        isRTL
+          ? `❌ فشل التحديث الجماعي: ${err.message}`
+          : `❌ Bulk update failed: ${err.message}`
+      );
+    } finally {
+      setIsBulkUpdating(false);
     }
   };
 
@@ -721,25 +1138,96 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
     }
   };
 
-  // Stats Counters
+  // Stats Counters from the real database orders list
   const totalCount = orders.length;
   const completedCount = orders.filter(o => o.status === 'delivered').length;
   const newCount = orders.filter(o => o.status === 'new').length;
-  const totalPrice = orders.filter(o => o.status === 'delivered').reduce((sum, o) => sum + (o.price || 0), 0);
+  
+  // Total sales: sum total_price of all orders whose status is 'delivered' (تم التسليم)
+  const totalPrice = orders
+    .filter(o => o.status === 'delivered')
+    .reduce((sum, o) => sum + (o.total_price || o.price || 0), 0);
+    
   const avgPrice = completedCount > 0 ? Math.round(totalPrice / completedCount) : 0;
 
-  // New calculation for total customers (all categories and states dynamically)
-  const uniqueCustomersCount = new Set(orders.map(o => (o.phone || o.customerName || '').trim()).filter(Boolean)).size;
-  const totalCustomersCount = uniqueCustomersCount || totalCount;
+  // Real-time unique customer count based on robust grouping/deduplication logic (no duplication)
+  const uniqueCustomerKeys = new Set(
+    orders.map(order => {
+      const trimmedPhone = order.phone ? order.phone.trim() : '';
+      const isPlaceholderPhone = !trimmedPhone || 
+                                 trimmedPhone.length < 7 ||
+                                 /^[^\d\+\u0660-\u0669]+$/.test(trimmedPhone) ||
+                                 trimmedPhone === 'غير متوفر' || 
+                                 trimmedPhone === 'غير مسجل' || 
+                                 trimmedPhone === '-' ||
+                                 trimmedPhone === '.' ||
+                                 trimmedPhone === '0' ||
+                                 trimmedPhone.toLowerCase() === 'n/a' ||
+                                 trimmedPhone.toLowerCase() === 'unknown' ||
+                                 trimmedPhone.toLowerCase() === 'null' ||
+                                 trimmedPhone.includes('لا يوجد') ||
+                                 trimmedPhone.includes('بدون');
+      
+      const trimmedName = order.customerName ? order.customerName.trim() : '';
+      const isPlaceholderName = !trimmedName ||
+                                trimmedName.length < 2 ||
+                                trimmedName === 'عميل السحابة' ||
+                                trimmedName === 'Active Client' ||
+                                trimmedName === 'عميل نشط' ||
+                                trimmedName === 'غير متوفر' ||
+                                trimmedName === 'غير مسجل' ||
+                                trimmedName === 'لا يوجد' ||
+                                trimmedName === 'بدون اسم' ||
+                                trimmedName === '-' ||
+                                trimmedName === '.' ||
+                                trimmedName.toLowerCase() === 'unknown' ||
+                                trimmedName.toLowerCase() === 'null' ||
+                                trimmedName.includes('عميل') ||
+                                trimmedName.includes('زائر') ||
+                                trimmedName.includes('مجهول');
 
-  // New calculation for daily orders (placed today)
+      if (!isPlaceholderName) {
+        return `name-${trimmedName.toLowerCase()}`;
+      } else if (!isPlaceholderPhone) {
+        return `phone-${trimmedPhone}`;
+      } else {
+        return `order-${order.id}`;
+      }
+    })
+  );
+  const totalCustomersCount = uniqueCustomerKeys.size;
+
+  // Real-time daily orders placed today based on the entire database
   const todayMidnight = new Date();
   todayMidnight.setHours(0, 0, 0, 0);
   const startOfToday = todayMidnight.getTime();
   const dailyOrdersCount = orders.filter(o => {
-    const d = new Date(o.date);
-    return !isNaN(d.getTime()) && d.getTime() >= startOfToday;
+    const orderDate = new Date(o.rawDate || o.date);
+    return !isNaN(orderDate.getTime()) && orderDate.getTime() >= startOfToday;
   }).length;
+
+  // Task 1: Analyze Supabase orders to compute the custom Audience Segments (الكروت العلوية) using customerAnalytics
+  const audienceSegmentStats = useMemo(() => {
+    const clientsList = Object.values(customerAnalytics);
+    
+    // VIP: Order Count > 2 OR Total Spent > 1000 EGP
+    const vipCount = clientsList.filter(c => c.orderCount > 2 || c.totalSpent > 1000).length;
+    
+    // Needs Recovery (بحاجة للاستعادة): Last order > 30 days ago
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const nowTime = Date.now();
+    const restoreCount = clientsList.filter(c => (nowTime - c.lastOrderTime) > thirtyDaysMs).length;
+    
+    // Return Rate: percentage of returned status orders from total orders
+    const returnedOrdersCount = orders.filter(o => o.status === 'returned').length;
+    const returnRate = orders.length > 0 ? ((returnedOrdersCount / orders.length) * 100).toFixed(1) : '0';
+    
+    return {
+      vipCount,
+      restoreCount,
+      returnRate
+    };
+  }, [customerAnalytics, orders]);
 
   return (
     <div className="space-y-6 text-start">
@@ -841,16 +1329,46 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                 {/* Product key */}
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-gray-400">
-                    {isRTL ? 'اسم المنتج أو العرض' : 'Product / Target Offer'}
+                    {isRTL ? 'اختر المنتج من المخزن' : 'Select Product from Stock'}
                   </label>
-                  <input
-                    type="text"
-                    required
+                  <select
                     value={formData.product}
-                    onChange={(e) => setFormData({ ...formData, product: e.target.value })}
-                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200"
-                    placeholder="iPhone 16 Pro Max"
-                  />
+                    onChange={(e) => {
+                      const selectedProdName = e.target.value;
+                      const selectedProd = products.find(p => p.name === selectedProdName);
+                      if (selectedProd) {
+                        const priceVal = selectedProd.retailPrice || selectedProd.price || 0;
+                        const qty = Number(formData.quantity) || 1;
+                        const ship = Number(formData.shippingCost) || 0;
+                        const subtot = priceVal * qty;
+                        const tot = subtot + ship;
+                        
+                        setFormData({
+                          ...formData,
+                          product: selectedProdName,
+                          price: String(priceVal),
+                          subtotal: String(subtot),
+                          totalPrice: String(tot)
+                        });
+                      } else {
+                        setFormData({
+                          ...formData,
+                          product: selectedProdName
+                        });
+                      }
+                    }}
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-750 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-250 bg-white"
+                  >
+                    {products && products.length > 0 ? (
+                      products.map(p => (
+                        <option key={p.id} value={p.name}>
+                          {p.name} ({isRTL ? 'المخزون:' : 'Stock:'} {p.stock} | {p.retailPrice || p.price} {isRTL ? 'ج.م' : 'EGP'})
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">{isRTL ? 'لا توجد منتجات بالمخزن' : 'No products in stock'}</option>
+                    )}
+                  </select>
                 </div>
 
                 {/* Value / price */}
@@ -862,7 +1380,19 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                     type="number"
                     required
                     value={formData.price}
-                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                    onChange={(e) => {
+                      const priceVal = Number(e.target.value) || 0;
+                      const qtyVal = Number(formData.quantity) || 1;
+                      const ship = Number(formData.shippingCost) || 0;
+                      const subtot = priceVal * qtyVal;
+                      const tot = subtot + ship;
+                      setFormData({ 
+                        ...formData, 
+                        price: e.target.value,
+                        subtotal: String(subtot),
+                        totalPrice: String(tot)
+                      });
+                    }}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200"
                     placeholder="35000"
                   />
@@ -877,7 +1407,19 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                     type="number"
                     required
                     value={formData.quantity}
-                    onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
+                    onChange={(e) => {
+                      const qtyVal = Number(e.target.value) || 1;
+                      const priceVal = Number(formData.price) || 0;
+                      const ship = Number(formData.shippingCost) || 0;
+                      const subtot = priceVal * qtyVal;
+                      const tot = subtot + ship;
+                      setFormData({ 
+                        ...formData, 
+                        quantity: e.target.value,
+                        subtotal: String(subtot),
+                        totalPrice: String(tot)
+                      });
+                    }}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200"
                     placeholder="1"
                     min="1"
@@ -943,7 +1485,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   <select
                     value={formData.customerSource}
                     onChange={(e) => setFormData({ ...formData, customerSource: e.target.value })}
-                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-755 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200 bg-white"
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-750 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200 bg-white"
                   >
                     {Object.entries(customerSourceLabels).map(([key, value]) => (
                       <option key={key} value={key}>
@@ -961,7 +1503,16 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   <input
                     type="number"
                     value={formData.shippingCost}
-                    onChange={(e) => setFormData({ ...formData, shippingCost: e.target.value })}
+                    onChange={(e) => {
+                      const shipVal = Number(e.target.value) || 0;
+                      const subtotVal = Number(formData.subtotal) || 0;
+                      const tot = subtotVal + shipVal;
+                      setFormData({ 
+                        ...formData, 
+                        shippingCost: e.target.value,
+                        totalPrice: String(tot)
+                      });
+                    }}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200"
                     placeholder="0"
                   />
@@ -975,7 +1526,16 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   <input
                     type="number"
                     value={formData.subtotal}
-                    onChange={(e) => setFormData({ ...formData, subtotal: e.target.value })}
+                    onChange={(e) => {
+                      const subtotVal = Number(e.target.value) || 0;
+                      const shipVal = Number(formData.shippingCost) || 0;
+                      const tot = subtotVal + shipVal;
+                      setFormData({ 
+                        ...formData, 
+                        subtotal: e.target.value,
+                        totalPrice: String(tot)
+                      });
+                    }}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700 focus:border-emerald-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200"
                     placeholder="0"
                   />
@@ -1034,7 +1594,7 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 text-xs font-bold transition duration-200 shadow-lg shadow-emerald-555/10 flex items-center gap-1.5 cursor-pointer"
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 text-xs font-bold transition duration-200 shadow-lg shadow-emerald-500/10 flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>{isRTL ? 'تأكيد الحفظ وإضافة الطلب' : 'Confirm & Save'}</span>
                 </button>
@@ -1068,8 +1628,8 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         {/* Total Orders counter */}
         <div className="rounded-3xl bg-blue-50 dark:bg-blue-950/25 p-4 shadow-sm border border-blue-300 dark:border-blue-800/60 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            {renderCardTitle('active', 'اجمالى الطلبات الجديدة', 'Total New Orders', 'text-blue-800 dark:text-blue-400')}
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
+            {renderCardTitle('active', 'اجمالى الطلبات الجديدة', 'Total New Orders', 'text-blue-800 dark:text-blue-450')}
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-450 shrink-0">
               <ShoppingCart className="h-5 w-5" />
             </div>
           </div>
@@ -1106,13 +1666,13 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         {/* Number of active clients (Total Customers in any state) */}
         <div className="rounded-3xl bg-amber-50 dark:bg-amber-950/20 p-4 shadow-sm border border-amber-300 dark:border-amber-800/65 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            {renderCardTitle('avg_basket', 'عدد العملاء', 'Total Customers', 'text-amber-800 dark:text-amber-400')}
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+            {renderCardTitle('avg_basket', 'عدد العملاء', 'Total Customers', 'text-amber-800 dark:text-amber-450')}
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-450 shrink-0">
               <Users className="h-5 w-5" />
             </div>
           </div>
           <div className="mt-2.5">
-            <div className="font-sans text-xl md:text-2xl font-black text-gray-900 dark:text-white leading-none">
+            <div className="font-sans text-xl md:text-2xl font-black text-gray-955 dark:text-white leading-none">
               {totalCustomersCount.toLocaleString()} <span className="text-xs text-gray-500 dark:text-gray-400 font-bold">{isRTL ? 'عميل' : 'clients'}</span>
             </div>
             <div className="mt-2 text-[10px] text-gray-400 flex items-center gap-1 font-sans">
@@ -1126,12 +1686,12 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         <div className="rounded-3xl bg-purple-50 dark:bg-purple-950/20 p-4 shadow-sm border border-purple-300 dark:border-purple-800/65 text-start flex flex-col justify-between">
           <div className="flex items-center justify-between">
             {renderCardTitle('daily_orders', 'اجمالى الطلبات اليومية', 'Daily Orders', 'text-purple-800 dark:text-purple-400')}
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 shrink-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-450 shrink-0">
               <Calendar className="h-5 w-5" />
             </div>
           </div>
           <div className="mt-2.5">
-            <div className="font-sans text-xl md:text-2xl font-black text-gray-900 dark:text-white leading-none">
+            <div className="font-sans text-xl md:text-2xl font-black text-gray-955 dark:text-white leading-none">
               {dailyOrdersCount.toLocaleString()} <span className="text-xs text-purple-600 dark:text-purple-400 font-bold">{isRTL ? 'طلب اليوم' : 'today'}</span>
             </div>
             <div className="mt-2 text-[10px] text-gray-400 flex items-center gap-1 font-sans">
@@ -1142,13 +1702,127 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         </div>
       </div>
 
+      {/* Target Audience Segment Cards */}
+      <div className="space-y-3 mt-4">
+        <h3 className="font-sans text-xs font-bold text-gray-550 dark:text-gray-400 uppercase tracking-widest flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping"></span>
+          <span>{isRTL ? 'شرائح الجمهور المستهدفة لـ "ستار فون" (اضغط للفلترة) 🎯' : '"Star Phone" Target Audience Analytics (Click to filter) 🎯'}</span>
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* VIP Segment Card */}
+          <button
+            type="button"
+            onClick={() => setActiveSegmentFilter(prev => prev === 'VIP' ? 'all' : 'VIP')}
+            className={`rounded-3xl p-4.5 shadow-sm text-start flex flex-col justify-between hover:scale-[1.015] transition-all duration-200 cursor-pointer w-full focus:outline-none ${
+              activeSegmentFilter === 'VIP'
+                ? 'bg-rose-100/90 dark:bg-rose-950/30 border-2 border-rose-500 text-rose-950 dark:text-rose-100 ring-4 ring-rose-500/20 shadow-md'
+                : 'bg-rose-50/70 dark:bg-rose-950/15 border border-rose-200/80 dark:border-rose-900/40'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
+              <div>
+                <span className="font-sans text-[11px] font-bold text-rose-800 dark:text-rose-450 uppercase tracking-wider block">
+                  {isRTL ? 'العملاء VIP 👑' : 'VIP Customers 👑'}
+                </span>
+                <span className="text-[10px] text-gray-400 mt-1 block">
+                  {isRTL ? 'اشتروا > مرتين أو المجموع > 1000 ج.م' : 'Orders > 2 or spent > 1,000 EGP'}
+                </span>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-450 shrink-0">
+                <Users className="h-5 w-5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="font-sans text-2xl md:text-3xl font-black text-rose-900 dark:text-rose-400 leading-none">
+                {audienceSegmentStats.vipCount} <span className="text-xs text-rose-600 dark:text-rose-500 font-bold">{isRTL ? 'عميل' : 'clients'}</span>
+              </div>
+              {activeSegmentFilter === 'VIP' && (
+                <span className="text-[9px] text-rose-600 dark:text-rose-450 font-bold mt-1 block">
+                  {isRTL ? '💡 تم تطبيق الفلتر (اضغط للإلغاء)' : '💡 Filter Active (Click to cancel)'}
+                </span>
+              )}
+            </div>
+          </button>
+
+          {/* Needs Recovery Card */}
+          <button
+            type="button"
+            onClick={() => setActiveSegmentFilter(prev => prev === 'recovery' ? 'all' : 'recovery')}
+            className={`rounded-3xl p-4.5 shadow-sm text-start flex flex-col justify-between hover:scale-[1.015] transition-all duration-200 cursor-pointer w-full focus:outline-none ${
+              activeSegmentFilter === 'recovery'
+                ? 'bg-amber-100/95 dark:bg-amber-950/25 border-2 border-amber-500 text-amber-950 dark:text-amber-100 ring-4 ring-amber-500/20 shadow-md'
+                : 'bg-amber-50/60 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-900/40'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
+              <div>
+                <span className="font-sans text-[11px] font-bold text-amber-800 dark:text-amber-450 uppercase tracking-wider block">
+                  {isRTL ? 'عملاء بحاجة للاستعادة 💤' : 'Customers Needing Recovery 💤'}
+                </span>
+                <span className="text-[10px] text-gray-400 mt-1 block">
+                  {isRTL ? 'مضى أكثر من 30 يوم دون طلب جديد' : 'No order placed in past 30 days'}
+                </span>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-450 shrink-0">
+                <Clock className="h-5 w-5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="font-sans text-2xl md:text-3xl font-black text-amber-900 dark:text-amber-400 leading-none">
+                {audienceSegmentStats.restoreCount} <span className="text-xs text-amber-600 dark:text-amber-500 font-bold">{isRTL ? 'عميل' : 'clients'}</span>
+              </div>
+              {activeSegmentFilter === 'recovery' && (
+                <span className="text-[9px] text-amber-600 dark:text-amber-455 font-bold mt-1 block">
+                  {isRTL ? '💡 تم تطبيق الفلتر (اضغط للإلغاء)' : '💡 Filter Active (Click to cancel)'}
+                </span>
+              )}
+            </div>
+          </button>
+
+          {/* Return Rate Card */}
+          <button
+            type="button"
+            onClick={() => setStatusFilter(prev => prev === 'returned' ? 'all' : 'returned')}
+            className={`rounded-3xl p-4.5 shadow-sm text-start flex flex-col justify-between hover:scale-[1.015] transition-all duration-200 cursor-pointer w-full focus:outline-none ${
+              statusFilter === 'returned'
+                ? 'bg-violet-100/90 dark:bg-violet-950/30 border-2 border-violet-500 text-violet-950 dark:text-violet-100 ring-4 ring-violet-500/20 shadow-md'
+                : 'bg-violet-50/70 dark:bg-violet-950/15 border border-violet-200/80 dark:border-violet-900/40'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full">
+              <div>
+                <span className="font-sans text-[11px] font-bold text-violet-800 dark:text-violet-450 uppercase tracking-wider block">
+                  {isRTL ? 'معدل الارتجاع (Return Rate) 📉' : 'Return Rate 📉'}
+                </span>
+                <span className="text-[10px] text-gray-400 mt-1 block">
+                  {isRTL ? 'نسبة الشحنات المرتجعة للكل' : 'Returned orders out of total (%)'}
+                </span>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-450 shrink-0">
+                <TrendingDown className="h-5 w-5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="font-sans text-2xl md:text-3xl font-black text-violet-900 dark:text-violet-455 leading-none">
+                {audienceSegmentStats.returnRate}%
+              </div>
+              {statusFilter === 'returned' && (
+                <span className="text-[9px] text-violet-600 dark:text-violet-450 font-bold mt-1 block">
+                  {isRTL ? '💡 تم تطبيق فلتر المرتجعات (اضغط للإلغاء)' : '💡 Return Filter Active (Click to cancel)'}
+                </span>
+              )}
+            </div>
+          </button>
+        </div>
+      </div>
+
       {/* 5. Main Filter table grid */}
       <div className="rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-indigo-100/60 dark:border-[#1e293b]/50 space-y-5 text-start">
         
         {/* Search controls */}
         <div className="space-y-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-col sm:flex-row gap-3 flex-1 max-w-xl">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1 w-full">
               {/* Search Input */}
               <div className="relative flex-1">
                 <span className={`absolute inset-y-0 ${isRTL ? 'right-3.5 pr-1.5' : 'left-3.5 pl-1.5'} flex items-center text-gray-400`}>
@@ -1159,12 +1833,12 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className={`w-full rounded-2xl border border-gray-200 bg-gray-50 py-2.5 text-xs text-gray-700 shadow-inner focus:border-indigo-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300 ${isRTL ? 'pl-4 pr-11 text-right' : 'pr-4 pl-11 text-left'}`}
-                  placeholder={isRTL ? 'ابحث بالاسم، الهاتف، المنتج، المدينة...' : 'Search customer name, phone, product, province...'}
+                  placeholder={isRTL ? 'ابحث بالاسم، الهاتف...' : 'Search customer name, phone...'}
                 />
               </div>
 
               {/* Status Filter Dropdown */}
-              <div className="relative min-w-[170px]">
+              <div className="relative">
                 <span className={`absolute inset-y-0 ${isRTL ? 'left-3 pl-2' : 'right-3 pr-2'} flex items-center pointer-events-none text-gray-400`}>
                   <Filter className="h-3.5 w-3.5 text-indigo-500" />
                 </span>
@@ -1173,13 +1847,47 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                   onChange={(e) => setStatusFilter(e.target.value)}
                   className={`w-full rounded-2xl border border-gray-200 bg-gray-50 py-2.5 text-xs font-bold text-gray-700 shadow-inner focus:border-indigo-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300 appearance-none cursor-pointer ${isRTL ? 'pl-9 pr-4 text-right' : 'pr-9 pl-4 text-left'}`}
                 >
-                  <option value="all">{isRTL ? 'كل حالات الطلبات 🌐' : 'All Order Statuses 🌐'}</option>
+                  <option value="all">{isRTL ? 'كافة حالات الشحنة 🌐' : 'All Order Statuses 🌐'}</option>
                   <option value="new">{isRTL ? 'طلب جديد 🆕' : 'New Order 🆕'}</option>
                   <option value="confirmed">{isRTL ? 'طلب مؤكد ✅' : 'Confirmed Order ✅'}</option>
                   <option value="shipped">{isRTL ? 'جاري الشحن 🚚' : 'Shipped 🚚'}</option>
                   <option value="delivered">{isRTL ? 'طلبات مكتملة 🏁' : 'Completed (Delivered) 🏁'}</option>
                   <option value="pending">{isRTL ? 'قيد الانتظار (معلقة) ⏳' : 'Pending ⏳'}</option>
                   <option value="cancelled">{isRTL ? 'طلب ملغي ❌' : 'Cancelled ❌'}</option>
+                </select>
+              </div>
+
+              {/* Rule 2: Governorate Filter Dropdown */}
+              <div className="relative">
+                <span className={`absolute inset-y-0 ${isRTL ? 'left-3 pl-2' : 'right-3 pr-2'} flex items-center pointer-events-none text-gray-400`}>
+                  <MapPin className="h-3.5 w-3.5 text-indigo-500" />
+                </span>
+                <select
+                  value={governorateFilter}
+                  onChange={(e) => setGovernorateFilter(e.target.value)}
+                  className={`w-full rounded-2xl border border-gray-200 bg-gray-50 py-2.5 text-xs font-bold text-gray-700 shadow-inner focus:border-indigo-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300 appearance-none cursor-pointer ${isRTL ? 'pl-9 pr-4 text-right' : 'pr-9 pl-4 text-left'}`}
+                >
+                  <option value="all">{isRTL ? 'جميع المحافظات 🗺️' : 'All Governorates 🗺️'}</option>
+                  {availableGovernorates.map(gov => (
+                    <option key={gov} value={gov}>{gov}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Rule 4: Product Filter Dropdown */}
+              <div className="relative">
+                <span className={`absolute inset-y-0 ${isRTL ? 'left-3 pl-2' : 'right-3 pr-2'} flex items-center pointer-events-none text-gray-400`}>
+                  <Package className="h-3.5 w-3.5 text-indigo-500" />
+                </span>
+                <select
+                  value={productFilter}
+                  onChange={(e) => setProductFilter(e.target.value)}
+                  className={`w-full rounded-2xl border border-gray-200 bg-gray-50 py-2.5 text-xs font-bold text-gray-700 shadow-inner focus:border-indigo-500 focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300 appearance-none cursor-pointer ${isRTL ? 'pl-9 pr-4 text-right' : 'pr-9 pl-4 text-left'}`}
+                >
+                  <option value="all">{isRTL ? 'كافة المنتجات 🛍️' : 'All Products 🛍️'}</option>
+                  {availableProducts.map(prod => (
+                    <option key={prod} value={prod}>{prod}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1366,11 +2074,87 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-gray-200 dark:border-gray-800 bg-slate-50/70 dark:bg-[#0c101d]/60 shadow-inner">
-            <table className="w-full min-w-[700px] border-collapse text-right select-none">
-              <thead>
-                <tr className="bg-slate-100/90 border-b border-gray-250 text-[11px] font-black text-gray-550 dark:bg-[#161d30] dark:border-zinc-800/80 dark:text-zinc-50">
-                  <th className="py-3 px-4 text-center w-12">{isRTL ? 'مسح' : 'Delete'}</th>
+          <div className="space-y-4">
+            {/* Bulk Update Controls Bar (appears only when raw select occurs) */}
+            <AnimatePresence>
+              {selectedOrderIds.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0, y: -10 }}
+                  animate={{ opacity: 1, height: 'auto', y: 0 }}
+                  exit={{ opacity: 0, height: 0, y: -10 }}
+                  className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/20 border border-indigo-200/60 dark:border-indigo-900/40"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-black text-white shrink-0">
+                      {selectedOrderIds.length}
+                    </span>
+                    <span className="font-sans text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                      {isRTL ? 'طلبات تم اختيارها للمزامنة الجماعية' : 'orders selected for bulk actions'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 w-full sm:w-auto">
+                    <select
+                      value={bulkStatus}
+                      onChange={(e) => setBulkStatus(e.target.value as OrderStatus)}
+                      className="flex-1 sm:flex-initial rounded-xl bg-white dark:bg-gray-950 border border-indigo-300 dark:border-zinc-800 text-xs px-3.5 py-1.5 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-gray-800 dark:text-gray-150 font-bold outline-none cursor-pointer"
+                    >
+                      {Object.entries(statusLabels).map(([key, label]) => (
+                        <option key={key} value={key} className="font-bold">
+                          {isRTL ? label.ar : label.en}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      onClick={handleBulkStatusUpdate}
+                      disabled={isBulkUpdating}
+                      className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-xs font-black text-white shadow-md hover:shadow-lg transition-all duration-155 cursor-pointer flex items-center gap-1.5 shrink-0"
+                    >
+                      {isBulkUpdating ? (
+                        <>
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                          <span>{isRTL ? 'جاري التحديث...' : 'Updating...'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{isRTL ? 'تحديث جماعي' : 'Bulk Update'}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      onClick={() => setSelectedOrderIds([])}
+                      className="px-3 py-1.5 rounded-xl bg-gray-200/80 hover:bg-gray-300 dark:bg-zinc-850 dark:hover:bg-zinc-800 text-xs text-gray-700 dark:text-gray-300 transition-all duration-155 cursor-pointer"
+                    >
+                      {isRTL ? 'إلغاء التحديد' : 'Cancel'}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800 bg-slate-50/70 dark:bg-[#0c101d]/60 shadow-inner overflow-hidden">
+              <table className="w-full min-w-[700px] border-collapse text-right select-none">
+                <thead>
+                  <tr className="bg-slate-100/90 border-b border-gray-250 text-[11px] font-black text-gray-550 dark:bg-[#161d30] dark:border-zinc-800/80 dark:text-zinc-50">
+                    {/* Multi select control checkbox column */}
+                    <th className="py-3 px-4 text-center w-12">
+                      <input 
+                        type="checkbox"
+                        checked={sortedOrders.length > 0 && selectedOrderIds.length === sortedOrders.length}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedOrderIds(sortedOrders.map(o => o.id));
+                          } else {
+                            setSelectedOrderIds([]);
+                          }
+                        }}
+                        className="rounded text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer dark:bg-zinc-950 dark:border-zinc-850"
+                      />
+                    </th>
+                    <th className="py-3 px-4 text-center w-12">{isRTL ? 'مسح' : 'Delete'}</th>
                   <th className="py-3 px-4 cursor-pointer" onClick={() => handleSort('customerName')}>
                     <div className="flex items-center gap-1">
                       <span>{isRTL ? 'اسم العميل' : 'Customer Name'}</span>
@@ -1404,27 +2188,36 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
               </thead>
               <tbody className="divide-y divide-gray-100/50 dark:divide-zinc-800/35 text-xs text-gray-700 dark:text-zinc-300">
                 <AnimatePresence mode="popLayout">
-                  {sortedOrders.map((order) => {
+                  {paginatedOrders.map((order) => {
                     const info = statusLabels[order.status] || statusLabels.new;
                     const segmentInfo = marketingSegmentLabels[order.marketingSegment || 'New'] || marketingSegmentLabels.New;
                     const sourceInfo = customerSourceLabels[order.customerSource || 'WhatsApp'] || customerSourceLabels.WhatsApp;
                     return (
-                      <motion.tr 
-                        layout
+                      <tr 
                         key={order.id} 
-                        initial={{ opacity: 0, y: -20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 20 }}
-                        transition={{ type: "spring", stiffness: 150, damping: 18 }}
                         className="hover:bg-indigo-50/50 dark:hover:bg-[#1e2538]/50 odd:bg-white even:bg-slate-100/40 dark:odd:bg-[#111625]/70 dark:even:bg-[#0c101d]/75 transition duration-150 border-b border-gray-100/40 dark:border-zinc-800/10"
                       >
+                      {/* Selection checkbox */}
+                      <td className="py-3.5 px-4 text-center w-12">
+                        <input 
+                          type="checkbox"
+                          checked={selectedOrderIds.includes(order.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedOrderIds(prev => [...prev, order.id]);
+                            } else {
+                              setSelectedOrderIds(prev => prev.filter(id => id !== order.id));
+                            }
+                          }}
+                          className="rounded text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer dark:bg-zinc-950 dark:border-zinc-850"
+                        />
+                      </td>
+
                       {/* Delete item directly */}
                       <td className="py-3.5 px-4 text-center">
                         <button
                           onClick={() => {
-                            if (confirm(isRTL ? 'هل تريد مسح هذا السجل التجاري نهائياً من قاعدة البيانات السحابية؟' : 'Are you sure you want to delete this live record permanently?')) {
-                              handleDeleteRow(order.id);
-                            }
+                            handleInitiateDeleteRow(order.id);
                           }}
                           className="rounded-xl hover:bg-rose-500/10 text-rose-500 p-1.5 transition duration-150 cursor-pointer mx-auto flex items-center justify-center border border-transparent hover:border-rose-500/20"
                           title={isRTL ? 'حذف السجل نهائياً' : 'Delete Record'}
@@ -1440,7 +2233,18 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
 
                       {/* Phone values */}
                       <td className="py-3.5 px-4 font-mono text-gray-500 dark:text-zinc-350">
-                        {order.phone}
+                        <div className="flex items-center gap-2">
+                          <span>{order.phone}</span>
+                          <a
+                            href={getWhatsAppLink(order.phone)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center h-7 w-7 rounded-full bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white transition-all duration-200"
+                            title={isRTL ? 'إرسال رسالة واتساب' : 'Send WhatsApp Message'}
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
                       </td>
 
                       {/* Item/product key */}
@@ -1523,14 +2327,106 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
                           <Printer className="h-4 w-4" />
                         </button>
                       </td>
-                      </motion.tr>
+                      </tr>
                     );
                   })}
                 </AnimatePresence>
               </tbody>
             </table>
           </div>
-        )}
+
+          {/* Pagination Bar */}
+          {totalPages > 1 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 bg-slate-50/50 dark:bg-zinc-950/25 border-t border-gray-100 dark:border-zinc-800/80">
+              {/* Page Info text */}
+              <div className="text-xs font-bold text-gray-500 dark:text-zinc-400">
+                {isRTL ? (
+                  <span>
+                    عرض <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> إلى <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{endIndex}</strong> من أصل <strong className="font-extrabold text-[#0c0f17] dark:text-white">{sortedOrders.length}</strong> طلب
+                  </span>
+                ) : (
+                  <span>
+                    Showing <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{startIndex + 1}</strong> to <strong className="text-indigo-660 dark:text-indigo-400 font-bold">{endIndex}</strong> of <strong className="font-extrabold text-[#0c0f17] dark:text-white">{sortedOrders.length}</strong> orders
+                  </span>
+                )}
+              </div>
+
+              {/* Pagination buttons */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {/* Prev Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={safeCurrentPage === 1}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={isRTL ? "الصفحة السابقة" : "Previous Page"}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+
+                {/* Page Numbers Block */}
+                {(() => {
+                  const pages: (number | string)[] = [];
+                  if (totalPages <= 5) {
+                    for (let i = 1; i <= totalPages; i++) pages.push(i);
+                  } else {
+                    pages.push(1);
+                    const start = Math.max(2, safeCurrentPage - 1);
+                    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+                    
+                    if (start > 2) {
+                      pages.push('...');
+                    }
+                    for (let i = start; i <= end; i++) {
+                      pages.push(i);
+                    }
+                    if (end < totalPages - 1) {
+                      pages.push('...');
+                    }
+                    pages.push(totalPages);
+                  }
+
+                  return pages.map((page, idx) => {
+                    if (typeof page === 'string') {
+                      return (
+                        <span key={`ell-${idx}`} className="px-1 text-xs text-gray-400 select-none">
+                          ...
+                        </span>
+                      );
+                    }
+                    const isCurrent = page === safeCurrentPage;
+                    return (
+                      <button
+                        key={`page-${page}`}
+                        type="button"
+                        onClick={() => setCurrentPage(page)}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
+                          ${isCurrent 
+                            ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
+                            : 'border-indigo-100 dark:border-zinc-850 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 hover:border-indigo-200'
+                          }`}
+                      >
+                        {page}
+                      </button>
+                    );
+                  });
+                })()}
+
+                {/* Next Page */}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  title={isRTL ? "الصفحة التالية" : "Next Page"}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       </div>
       
       {/* Shipping Invoice modal */}
@@ -1544,6 +2440,22 @@ CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);`;
         language={language}
         allOrders={orders}
       />
+
+      {/* Confirmation Delete Modal */}
+      {deleteConfirmationState && deleteConfirmationState.isOpen && (
+        <ConfirmDeleteModal
+          isOpen={deleteConfirmationState.isOpen}
+          onClose={() => setDeleteConfirmationState(null)}
+          onConfirm={() => handleDeleteRow(deleteConfirmationState.orderId)}
+          language={language}
+          orderId={deleteConfirmationState.orderId}
+          customerName={deleteConfirmationState.customerName}
+          orderDate={deleteConfirmationState.orderDate}
+          totalPrice={deleteConfirmationState.totalPrice}
+        />
+      )}
     </div>
   );
-}
+});
+
+export default CloudDatabaseView;

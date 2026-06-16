@@ -1,4 +1,4 @@
-export type OrderStatus = 'new' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
+export type OrderStatus = 'new' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled' | 'returned';
 
 export interface Order {
   id: string;
@@ -36,4 +36,18 @@ export interface DashboardStats {
   pendingOrders: { value: number; change: string; trend: 'neutral' };
   shippedOrders: { value: number; change: string; trend: 'up' };
   completedOrders: { value: number; change: string; trend: 'up' };
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  sku: string;
+  price: number; // For compatibility / retail price fallback
+  wholesalePrice: number; // السعر جملة
+  retailPrice: number; // السعر قطاعي
+  stock: number;
+  minStock: number;
+  categoryAr: string;
+  categoryEn: string;
+  image?: string;
 }

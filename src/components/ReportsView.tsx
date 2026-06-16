@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo, memo } from 'react';
 import { Order } from '../types';
 import { translations } from '../translations';
 import { 
@@ -17,7 +17,7 @@ interface ReportsViewProps {
   theme: 'light' | 'dark';
 }
 
-export default function ReportsView({ language, orders, theme }: ReportsViewProps) {
+const ReportsView = memo(function ReportsView({ language, orders, theme }: ReportsViewProps) {
   const t = translations[language];
   const isDark = theme === 'dark';
   const isRTL = language === 'ar';
@@ -33,68 +33,77 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
   const [sourceFilter, setSourceFilter] = useState<string>('all');
 
   // Dynamic filter logic
-  const filteredOrders = orders.filter(order => {
-    // 1. Status Filter
-    let matchesStatus = true;
-    if (statusFilter !== 'all') {
-      matchesStatus = order.status === statusFilter;
-    }
-
-    // 2. Classifications / Marketing Segment Filter
-    let matchesSegment = true;
-    if (segmentFilter !== 'all') {
-      matchesSegment = order.marketingSegment === segmentFilter;
-    }
-
-    // 3. Customer Lead Source Filter
-    let matchesSource = true;
-    if (sourceFilter !== 'all') {
-      const src = order.customerSource || 'WhatsApp';
-      let matchedKey = 'Other';
-      const sLower = src.toLowerCase();
-      if (sLower === 'whatsapp' || sLower.includes('whats')) matchedKey = 'WhatsApp';
-      else if (sLower === 'messenger' || sLower.includes('mess')) matchedKey = 'Messenger';
-      else if (sLower === 'instagram' || sLower.includes('inst')) matchedKey = 'Instagram';
-      else if (sLower === 'tiktok' || sLower.includes('tik')) matchedKey = 'TikTok';
-      else if (sLower === 'google' || sLower.includes('goog')) matchedKey = 'Google';
-      
-      matchesSource = matchedKey === sourceFilter;
-    }
-
-    // 4. Date Filter
-    let matchesDate = true;
+  const filteredOrders = useMemo(() => {
+    // Compute date boundaries once to avoid thousands of allocations in the filter loop
+    let boundaries: any = null;
     if (dateFilter !== 'all') {
-      try {
-        const orderDate = new Date(order.rawDate || order.date);
-        if (!isNaN(orderDate.getTime())) {
-          const orderTime = orderDate.getTime();
-          const now = new Date();
-          
-          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-          const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
-          const startOf7DaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
-          const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-          
-          if (dateFilter === 'today') {
-            matchesDate = orderTime >= startOfToday;
-          } else if (dateFilter === 'yesterday') {
-            matchesDate = orderTime >= startOfYesterday && orderTime < startOfToday;
-          } else if (dateFilter === 'week') {
-            matchesDate = orderTime >= startOf7DaysAgo;
-          } else if (dateFilter === 'month') {
-            matchesDate = orderTime >= startOfMonth;
-          } else if (dateFilter === 'custom' && customDateValue) {
-            const orderLocalDateString = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
-            matchesDate = orderLocalDateString === customDateValue;
-          }
-        }
-      } catch (err) {
-        console.error("Error filtering dynamically by Date in reports:", err);
-      }
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      boundaries = {
+        startOfToday,
+        startOfYesterday: startOfToday - 24 * 60 * 60 * 1000,
+        startOf7DaysAgo: startOfToday - 7 * 24 * 60 * 60 * 1000,
+        startOfMonth: new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+      };
     }
 
-    return matchesStatus && matchesSegment && matchesSource && matchesDate;
-  });
+    return orders.filter(order => {
+      // 1. Status Filter
+      let matchesStatus = true;
+      if (statusFilter !== 'all') {
+        matchesStatus = order.status === statusFilter;
+      }
+
+      // 2. Classifications / Marketing Segment Filter
+      let matchesSegment = true;
+      if (segmentFilter !== 'all') {
+        matchesSegment = order.marketingSegment === segmentFilter;
+      }
+
+      // 3. Customer Lead Source Filter
+      let matchesSource = true;
+      if (sourceFilter !== 'all') {
+        const src = order.customerSource || 'WhatsApp';
+        let matchedKey = 'Other';
+        const sLower = src.toLowerCase();
+        if (sLower === 'whatsapp' || sLower.includes('whats')) matchedKey = 'WhatsApp';
+        else if (sLower === 'messenger' || sLower.includes('mess')) matchedKey = 'Messenger';
+        else if (sLower === 'instagram' || sLower.includes('inst')) matchedKey = 'Instagram';
+        else if (sLower === 'tiktok' || sLower.includes('tik')) matchedKey = 'TikTok';
+        else if (sLower === 'google' || sLower.includes('goog')) matchedKey = 'Google';
+        
+        matchesSource = matchedKey === sourceFilter;
+      }
+
+      // 4. Date Filter
+      let matchesDate = true;
+      if (dateFilter !== 'all' && boundaries) {
+        try {
+          const orderDate = new Date(order.rawDate || order.date);
+          if (!isNaN(orderDate.getTime())) {
+            const orderTime = orderDate.getTime();
+            
+            if (dateFilter === 'today') {
+              matchesDate = orderTime >= boundaries.startOfToday;
+            } else if (dateFilter === 'yesterday') {
+              matchesDate = orderTime >= boundaries.startOfYesterday && orderTime < boundaries.startOfToday;
+            } else if (dateFilter === 'week') {
+              matchesDate = orderTime >= boundaries.startOf7DaysAgo;
+            } else if (dateFilter === 'month') {
+              matchesDate = orderTime >= boundaries.startOfMonth;
+            } else if (dateFilter === 'custom' && customDateValue) {
+              const orderLocalDateString = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
+              matchesDate = orderLocalDateString === customDateValue;
+            }
+          }
+        } catch (err) {
+          console.error("Error filtering dynamically by Date in reports:", err);
+        }
+      }
+
+      return matchesStatus && matchesSegment && matchesSource && matchesDate;
+    });
+  }, [orders, statusFilter, segmentFilter, sourceFilter, dateFilter, customDateValue]);
 
   // Calculations for Reports (using filteredOrders!)
   const deliveredCount = filteredOrders.filter(o => o.status === 'delivered').length;
@@ -1222,4 +1231,6 @@ export default function ReportsView({ language, orders, theme }: ReportsViewProp
 
     </div>
   );
-}
+});
+
+export default ReportsView;
