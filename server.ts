@@ -203,7 +203,9 @@ const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 // Export app instance so Netlify / serverless can import and run it
 export { app };
 
-async function startServer() {
+// Initialize and configure core middleware and API routes synchronously so that serverless functions (Netlify, etc.)
+// can import a fully routed Express app immediately on load.
+function setupCoreApp() {
   // Middleware for cross-origin and body processing with expanded type support to fix missing N8N JSON headers
   app.use(express.json({ type: ['application/json', 'text/plain', 'application/octet-stream'] }));
   app.use(express.urlencoded({ extended: true }));
@@ -681,7 +683,12 @@ async function startServer() {
       });
     }
   });
+}
 
+// Execute setupCoreApp immediately on module load so that all routes are registered synchronously
+setupCoreApp();
+
+async function startServer() {
   // Under Netlify serverless, we do not mount Vite middleware or serve static files via Express
   if (process.env.NETLIFY || process.env.NETLIFY_LOCAL) {
     console.log("[Netlify Functions Mode] Serverless environment identified. Skipping local static server listening.");
@@ -709,6 +716,6 @@ async function startServer() {
 }
 
 // Only start the local server listener when running directly (i.e. not being called inside serverless function builds)
-if (!process.env.NETLIFY) {
+if (!process.env.NETLIFY && !process.env.NETLIFY_LOCAL) {
   startServer();
 }

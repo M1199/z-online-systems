@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { translations } from './translations';
+import { ENV } from './config/env';
 import { dbClient as database } from './dbClient';
 import { Order, OrderStatus, NotificationItem, Product } from './types';
 import Sidebar from './components/Sidebar';
@@ -207,7 +208,7 @@ export default function App() {
     const saved = localStorage.getItem('webhookUrl');
     // Also migrates away if it's the old test URL or empty or old datamassag
     if (!saved || saved.includes('datamassag') || saved.includes('webhook-test')) {
-      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+      const defaultWebhook = ENV.N8N_WEBHOOK;
       localStorage.setItem('webhookUrl', defaultWebhook);
       return defaultWebhook;
     }
@@ -234,18 +235,18 @@ export default function App() {
     const saved = localStorage.getItem('marketingWebhookUrl');
     // Also migrates away if it's the old test URL or empty or old datamassag
     if (!saved || saved.includes('datamassag') || saved.includes('webhook-test')) {
-      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+      const defaultWebhook = ENV.N8N_WEBHOOK;
       localStorage.setItem('marketingWebhookUrl', defaultWebhook);
       return defaultWebhook;
     }
     return saved;
   });
   const [supabaseUrl, setSupabaseUrl] = useState(() => {
-    const defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
+    const defaultUrl = ENV.SUPABASE_URL;
     return localStorage.getItem('supabaseUrl') || defaultUrl;
   });
   const [supabaseKey, setSupabaseKey] = useState(() => {
-    const defaultKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
+    const defaultKey = ENV.SUPABASE_ANON_KEY;
     return localStorage.getItem('supabaseKey') || defaultKey;
   });
 
@@ -264,8 +265,8 @@ export default function App() {
 
     if (isOldOrEmpty || hasBadWebhook) {
       if (isOldOrEmpty) {
-        const defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://pnvyqyocpabnjaicwxsm.supabase.co';
-        const defaultKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBudnlxeW9jcGFibmphaWN3eHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNjY2MzEsImV4cCI6MjA5NTY0MjYzMX0.Twv7HHFUQZOFEtW91OjeuO8GOOmBtMiAMBbXqkdLa2A';
+        const defaultUrl = ENV.SUPABASE_URL;
+        const defaultKey = ENV.SUPABASE_ANON_KEY;
         
         localStorage.setItem('dataSource', 'supabase');
         localStorage.setItem('supabaseUrl', defaultUrl);
@@ -278,7 +279,7 @@ export default function App() {
         setSupabaseKey(defaultKey);
       }
 
-      const defaultWebhook = import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+      const defaultWebhook = ENV.N8N_WEBHOOK;
       localStorage.setItem('marketingWebhookUrl', defaultWebhook);
       localStorage.setItem('webhookUrl', defaultWebhook);
       setMarketingWebhookUrl(defaultWebhook);

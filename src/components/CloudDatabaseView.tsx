@@ -33,6 +33,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { dbClient as database } from '../dbClient';
 import { Order, OrderStatus, Product } from '../types';
+import { ORDERS_SQL_SCHEMA } from '../db/schema';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
 
@@ -748,48 +749,7 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
     }
   };
 
-  const sqlCode = `-- 1. إنشاء جدول الطلبات في قاعدة البيانات
-CREATE TABLE public.orders (
-  id BIGSERIAL PRIMARY KEY,
-  customer_name TEXT NOT NULL,
-  phone TEXT NOT NULL,
-  address TEXT NOT NULL,
-  product_name TEXT NOT NULL,
-  quantity INTEGER NOT NULL DEFAULT 1,
-  price NUMERIC NOT NULL DEFAULT 0,
-  visit_source TEXT,
-  customer_type TEXT,
-  payment_method TEXT,
-  notes TEXT,
-  status TEXT DEFAULT 'new',
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  
-  -- حقول الفواتير وتفاصيل السلة الإضافية لمساعدة التقارير والتحليلات
-  shipping_cost NUMERIC DEFAULT 0,
-  subtotal NUMERIC DEFAULT 0,
-  total_price NUMERIC DEFAULT 0,
-  order_items_json JSONB,
-  order_summary TEXT
-);
-
--- 2. تفعيل صلاحيات الوصول العام لضمان الاتصال وقراءة وتحديث البيانات بنجاح في التطبيق
-ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Allow public read" ON orders FOR SELECT USING (true);
-CREATE POLICY "Allow public insert" ON orders FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public update" ON orders FOR UPDATE USING (true);
-CREATE POLICY "Allow public delete" ON orders FOR DELETE USING (true);
-
--- 3. تفعيل البث المباشر الفوري (Realtime / Replication) لتحديث التطبيق فوراً عند أي تعديل بالخلفية
--- يمكنك تفعلها أيضاً بوضع علامة صح أمام "Enable Realtime" لجدول orders في لوحة تحكم Supabase -> Database -> Replication
-ALTER publication supabase_realtime ADD TABLE orders;
-
--- 4. إنشاء فهارس (Indexes) مخصصة لتسريع الفرز والبحث المركب والتقارير عند وجود آلاف السجلات
-CREATE INDEX IF NOT EXISTS idx_orders_customer_name ON public.orders (customer_name);
-CREATE INDEX IF NOT EXISTS idx_orders_phone ON public.orders (phone);
-CREATE INDEX IF NOT EXISTS idx_orders_address ON public.orders (address);
-CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders (status);
-CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders (created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_name);`;
+  const sqlCode = ORDERS_SQL_SCHEMA;
 
   const handleCopySql = () => {
     navigator.clipboard.writeText(sqlCode);

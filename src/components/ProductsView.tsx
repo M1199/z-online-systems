@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Product, Order } from '../types';
+import { PRODUCTS_SQL_SCHEMA, MOVEMENTS_SQL_SCHEMA, INVENTORY_HISTORY_SQL_SCHEMA } from '../db/schema';
 import InventoryReports from './InventoryReports';
 import {
   BarChart,
@@ -553,59 +554,7 @@ const ProductsView = React.memo(function ProductsView({
   };
 
   // Database Schema Templates
-  const SQL_SCHEMA = `\n-- 1. إنشاء جدول المنتجات (إذا لم يكن موجوداً)
-CREATE TABLE IF NOT EXISTS products (
-  id VARCHAR(100) PRIMARY KEY,
-  name VARCHAR(255) NOT NULL,
-  sku VARCHAR(100) UNIQUE NOT NULL,
-  wholesale_price NUMERIC(10, 2) DEFAULT 0.00, -- سعر الجملة
-  retail_price NUMERIC(10, 2) DEFAULT 0.00,    -- سعر القطاعي (التجزئة)
-  price NUMERIC(10, 2) DEFAULT 0.00,           -- الحقل الأساسي للمطابقة
-  stock INT DEFAULT 0,
-  min_stock INT DEFAULT 10,
-  category_ar VARCHAR(100),
-  category_en VARCHAR(100),
-  image_url TEXT,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 2. إنشاء جدول حركات المستودع اليدوية (إذا لم يكن موجوداً)
-CREATE TABLE IF NOT EXISTS manual_movements (
-  id VARCHAR(100) PRIMARY KEY,
-  product_name VARCHAR(255),
-  sku VARCHAR(100),
-  wholesale_price NUMERIC(10, 2) DEFAULT 0.00,
-  retail_price NUMERIC(10, 2) DEFAULT 0.00,
-  date VARCHAR(100),
-  raw_date TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  quantity INT DEFAULT 0,
-  type VARCHAR(50) DEFAULT 'manual',
-  text_ar VARCHAR(255),
-  text_en VARCHAR(255),
-  badge_color VARCHAR(100)
-);
-
--- 3. إنشاء جدول سجل حركة المخزون التلقائي والربط (إذا لم يكن موجوداً)
-CREATE TABLE IF NOT EXISTS inventory_history (
-  id SERIAL PRIMARY KEY,
-  product_id VARCHAR(100) REFERENCES products(id) ON DELETE CASCADE,
-  order_id VARCHAR(100),
-  movement_type VARCHAR(50), -- 'deduction' | 'refund' | 'manual'
-  quantity INT NOT NULL,
-  note TEXT,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 4. إيقاف جدار الأمان (RLS) للسماح بالكتابة والقراءة من التطبيق مباشرة دون شروط
-ALTER TABLE products DISABLE ROW LEVEL SECURITY;
-ALTER TABLE manual_movements DISABLE ROW LEVEL SECURITY;
-ALTER TABLE inventory_history DISABLE ROW LEVEL SECURITY;
-
--- 5. البث المباشر الفوري (Realtime) لتحديث شاشات المخزن تلقائياً عند الإضافة أو الحذف من أي جهاز
--- يمكنك تفعيلها أيضاً بوضع علامة صح أمام "Enable Realtime" للجداول في لوحة تحكم Supabase -> Database -> Replication
--- ALTER publication supabase_realtime ADD TABLE products;
--- ALTER publication supabase_realtime ADD TABLE manual_movements;
--- ALTER publication supabase_realtime ADD TABLE inventory_history;`;
+  const SQL_SCHEMA = `\n${PRODUCTS_SQL_SCHEMA}\n\n${MOVEMENTS_SQL_SCHEMA}\n\n${INVENTORY_HISTORY_SQL_SCHEMA}\n\n-- إيقاف جدار الأمان (RLS)\nALTER TABLE products DISABLE ROW LEVEL SECURITY;\nALTER TABLE manual_movements DISABLE ROW LEVEL SECURITY;\nALTER TABLE inventory_history DISABLE ROW LEVEL SECURITY;`;
 
   const TYPESCRIPT_DECLARATION = `\nexport interface Product {\n  id: string;\n  name: string;\n  sku: string;\n  price: number;           // التوافق والرجوع للفردي\n  wholesalePrice: number;  // السعر جملة\n  retailPrice: number;     // السعر قطاعي\n  stock: number;\n  minStock: number;\n  categoryAr: string;\n  categoryEn: string;\n  image?: string;\n}`;
 

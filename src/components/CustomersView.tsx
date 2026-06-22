@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { dbClient as database } from '../dbClient';
 import { Order, OrderStatus } from '../types';
+import { ENV } from '../config/env';
+import { POTENTIAL_CUSTOMERS_SQL_SCHEMA } from '../db/schema';
 import { 
   Users, Search, Filter, Download, FileText, Phone, MapPin, 
   Sparkles, Coins, ShoppingBag, SlidersHorizontal, UserCheck, 
@@ -438,26 +440,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
 
   // Copy SQL script for creating potential_customers table helper
   const handleCopyLeadsSql = () => {
-    const sql = `-- ملاحظة: لتغيير نوع حقل المعرّف (ID) ليصبح تلقائياً، يجب حذف الجدول القديم أولاً إن وجد:
-DROP TABLE IF EXISTS potential_customers CASCADE;
-
--- 1. إنشاء جدول العملاء المحتملين (Leads Table) مع توليد الرقم التلقائي (ID) لسلسلة سوبا بيس
-CREATE TABLE potential_customers (
-  id BIGSERIAL PRIMARY KEY,
-  name VARCHAR(255) NOT NULL,
-  phone VARCHAR(100) NOT NULL,
-  source_channel VARCHAR(100) DEFAULT 'Other',
-  notes TEXT,
-  status VARCHAR(100) DEFAULT 'contacted',
-  interested_product VARCHAR(255),
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 2. إيقاف جدار الأمان (RLS) للسماح بالكتابة والقراءة المباشرة من التطبيق دون تعقيدات
-ALTER TABLE potential_customers DISABLE ROW LEVEL SECURITY;
-
--- 3. إضافة البث المباشر (تلقائي بالتطبيق) لتزامن فوري متقاطع
--- ALTER publication supabase_realtime ADD TABLE potential_customers;`;
+    const sql = POTENTIAL_CUSTOMERS_SQL_SCHEMA;
     navigator.clipboard.writeText(sql);
     setCopiedLeadsSql(true);
     setTimeout(() => setCopiedLeadsSql(false), 2000);
@@ -1449,7 +1432,7 @@ ALTER TABLE potential_customers DISABLE ROW LEVEL SECURITY;
           })
     };
 
-    let targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+    let targetWebhook = marketingWebhookUrl || ENV.N8N_WEBHOOK;
     if (useTestWebhook) {
       if (targetWebhook.includes('/webhook/') && !targetWebhook.includes('/webhook-test/')) {
         targetWebhook = targetWebhook.replace('/webhook/', '/webhook-test/');
@@ -1620,7 +1603,7 @@ ALTER TABLE potential_customers DISABLE ROW LEVEL SECURITY;
     setIsTestingWebhook(true);
     setWebhookTestResult(null);
 
-    let targetWebhook = marketingWebhookUrl || import.meta.env.VITE_N8N_WEBHOOK || 'https://zonline49.app.n8n.cloud/webhook/datam';
+    let targetWebhook = marketingWebhookUrl || ENV.N8N_WEBHOOK;
     if (useTestWebhook) {
       if (targetWebhook.includes('/webhook/') && !targetWebhook.includes('/webhook-test/')) {
         targetWebhook = targetWebhook.replace('/webhook/', '/webhook-test/');
