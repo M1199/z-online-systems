@@ -1,15 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Package, Plus, Edit3, Trash2, Search, SlidersHorizontal, 
   AlertCircle, ShoppingBag, Layers, Check, X, Coins,
   TrendingDown, TrendingUp, RefreshCw, FileSpreadsheet,
   History, ArrowDownRight, ArrowUpRight, Database, Copy, CheckCheck, Calendar,
-  BarChart3, Percent, ChevronRight, Award
+  BarChart3, Percent, ChevronRight, Award, Printer
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Product, Order } from '../types';
 import { PRODUCTS_SQL_SCHEMA, MOVEMENTS_SQL_SCHEMA, INVENTORY_HISTORY_SQL_SCHEMA } from '../db/schema';
 import InventoryReports from './InventoryReports';
+import PrintProductReportModal from './PrintProductReportModal';
 import EmptyState from './EmptyState';
 import {
   BarChart,
@@ -24,6 +25,41 @@ import {
   PieChart,
   Pie
 } from 'recharts';
+
+const getMoveTypeLabel = (type: string, textAr: string = '', isRTL: boolean) => {
+  const lowerText = textAr.toLowerCase();
+  
+  if (type === 'addition' || type === 'new_product' || lowerText.includes('إضافة منتج') || lowerText.includes('منتج جديد') || lowerText.includes('تسجيل منتج')) {
+    return isRTL ? 'تسجيل منتج جديد 🆕' : 'New Product Registered 🆕';
+  }
+  if (type === 'restock' || type === 'replenish' || lowerText.includes('توريد بضاعة') || lowerText.includes('توريد جديد')) {
+    return isRTL ? 'توريد بضاعة جديدة 📥' : 'Inventory Restock 📥';
+  }
+  if (type === 'manual_add' || lowerText.includes('تعديل يدوي - إضافة') || lowerText.includes('إضافة للمخزن يدوياً')) {
+    return isRTL ? 'إضافة مخزن يدوي ➕' : 'Manual Addition ➕';
+  }
+  if (type === 'manual_subtract' || lowerText.includes('تعديل يدوي - خصم')) {
+    return isRTL ? 'تعديل بالخصم 📉' : 'Manual Subtraction 📉';
+  }
+  if (type === 'deduction' || type === 'sales_deduction' || lowerText.includes('خصم تلقائي') || lowerText.includes('خصم مبيعات')) {
+    return isRTL ? 'خصم مبيعات 📉' : 'Sales Deduction 📉';
+  }
+  if (type === 'refund' || type === 'returns' || lowerText.includes('إعادة للمخزن') || lowerText.includes('مرتجع')) {
+    return isRTL ? 'مرتجع مبيعات ↩️' : 'Sales Return ↩️';
+  }
+  if (type === 'reserved' || type === 'hold' || lowerText.includes('حجز مؤقت')) {
+    return isRTL ? 'حجز معلق ⏳' : 'Reserved Hold ⏳';
+  }
+  
+  switch (type) {
+    case 'deduction':
+      return isRTL ? 'خصم مبيعات 📉' : 'Sales Deduction 📉';
+    case 'refund':
+      return isRTL ? 'مرتجع مبيعات ↩️' : 'Sales Return ↩️';
+    default:
+      return isRTL ? 'حركة مخزنية ⚙️' : 'Stock Movement ⚙️';
+  }
+};
 
 interface ProductsViewProps {
   language: 'ar' | 'en';
@@ -59,12 +95,66 @@ const ProductsView = React.memo(function ProductsView({
   const [historySearch, setHistorySearch] = useState('');
   const [historyStartDate, setHistoryStartDate] = useState('');
   const [historyEndDate, setHistoryEndDate] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [historySearch, historyStartDate, historyEndDate]);
 
   // Quick Stock Adjustment Modal State
   const [adjustingProduct, setAdjustingProduct] = useState<Product | null>(null);
   const [adjustType, setAdjustType] = useState<'add' | 'subtract'>('add');
   const [adjustQty, setAdjustQty] = useState<number>(1);
   const [adjustNote, setAdjustNote] = useState<string>('');
+
+  // Restock Supply Modal State
+  const [isRestockModalOpen, setIsRestockModalOpen] = useState(false);
+  const [restockProductId, setRestockProductId] = useState<string>('');
+  const [restockQuantity, setRestockQuantity] = useState<number>(10);
+  const [restockNoteText, setRestockNoteText] = useState<string>('');
+
+  // Save Restock Supply
+  const handleSaveRestock = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restockProductId) return;
+    const targetProd = products.find(p => p.id === restockProductId);
+    if (!targetProd || restockQuantity <= 0) return;
+
+    const oldStock = targetProd.stock;
+    const newStock = oldStock + restockQuantity;
+
+    onUpdateProduct({
+      ...targetProd,
+      stock: newStock
+    });
+
+    if (onAddManualMovement) {
+      const defaultNoteAr = 'توريد بضاعة جديدة (زيادة مخزن)';
+      const defaultNoteEn = 'New Stock Supply (Add replenishment)';
+      const noteToSave = restockNoteText.trim() || (isRTL ? defaultNoteAr : defaultNoteEn);
+
+      const manualMove = {
+        id: `restock-supply-${Date.now()}`,
+        productName: targetProd.name,
+        sku: targetProd.sku,
+        wholesalePrice: targetProd.wholesalePrice || 0,
+        retailPrice: targetProd.price || 0,
+        date: new Date().toLocaleString('ar-EG', { hour12: true }),
+        rawDate: new Date().toISOString(),
+        quantity: restockQuantity,
+        type: 'refund' as const, // refund represents adding stock in this system
+        textAr: `توريد بضاعة - إضافة للمخزن يدوياً (ملاحظة: ${noteToSave})`,
+        textEn: `Inventory Restock - Stock added manually (Note: ${noteToSave})`,
+        badgeColor: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/20'
+      };
+      onAddManualMovement(manualMove);
+    }
+
+    setIsRestockModalOpen(false);
+    setRestockProductId('');
+    setRestockQuantity(10);
+    setRestockNoteText('');
+  };
   
   // Modals status
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -72,6 +162,7 @@ const ProductsView = React.memo(function ProductsView({
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [isSchemaModalOpen, setIsSchemaModalOpen] = useState(false);
   const [copiedText, setCopiedText] = useState<string | null>(null);
+  const [printingProductReport, setPrintingProductReport] = useState<Product | null>(null);
 
   // Form states for adding/editing
   const [formName, setFormName] = useState('');
@@ -435,6 +526,14 @@ const ProductsView = React.memo(function ProductsView({
     });
   }, [inventoryMovements, historySearch, historyStartDate, historyEndDate]);
 
+  // Pagination for Inventory Logs - 20 records per page
+  const paginatedInventoryMovements = useMemo(() => {
+    const startIndex = (historyPage - 1) * 20;
+    return filteredInventoryMovements.slice(startIndex, startIndex + 20);
+  }, [filteredInventoryMovements, historyPage]);
+
+  const totalHistoryPages = Math.max(1, Math.ceil(filteredInventoryMovements.length / 20));
+
   // Exporter of history to a clean UTF-8 CSV
   const exportHistoryToCSV = () => {
     // Columns headers
@@ -692,6 +791,21 @@ const ProductsView = React.memo(function ProductsView({
               <span>{isRTL ? 'تقارير المخزون 📊' : 'Reports & Charts 📊'}</span>
             </button>
           </div>
+
+          {/* Trigger to restock existing product */}
+          <button
+            onClick={() => {
+              setIsRestockModalOpen(true);
+              setRestockProductId(products[0]?.id || '');
+              setRestockQuantity(10);
+              setRestockNoteText('');
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 hover:bg-indigo-750 px-5 py-3.5 font-sans text-xs font-bold text-white shadow-lg shadow-indigo-500/10 transition duration-150 cursor-pointer active:scale-95"
+            title={isRTL ? 'إدخال / توريد كمية جديدة للمخزن' : 'Restock / Add New Quantity'}
+          >
+            <ArrowUpRight className="h-4.5 w-4.5 stroke-[2.5]" />
+            <span>{isRTL ? 'توريد بضاعة جديدة 📥' : 'Restock Product 📥'}</span>
+          </button>
 
           {/* Trigger to add new product */}
           <button
@@ -1138,13 +1252,24 @@ const ProductsView = React.memo(function ProductsView({
                                   <span className="font-sans text-xs font-bold text-gray-900 dark:text-white">
                                     {isRTL ? `سجل التغييرات لـ: ${p.name}` : `Stock Logistics for: ${p.name}`}
                                   </span>
-                                  <span className="text-[10px] font-mono font-bold bg-gray-100 dark:bg-zinc-800 px-2 py-0.5 rounded text-gray-500 dark:text-zinc-400">
+                                  <span className="text-[10px] font-mono font-bold bg-gray-100 dark:bg-zinc-800 px-2 py-0.5 rounded text-gray-500 dark:text-zinc-400 font-bold">
                                     {p.sku}
                                   </span>
                                 </div>
-                                <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-bold">
-                                  {isRTL ? `إجمالي العمليات (${productMovements.length})` : `Total movements (${productMovements.length})`}
-                                </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-bold whitespace-nowrap">
+                                    {isRTL ? `إجمالي العمليات (${productMovements.length})` : `Total movements (${productMovements.length})`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPrintingProductReport(p)}
+                                    className="inline-flex h-7 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-955/20 dark:hover:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold font-sans transition duration-150 shadow-sm items-center gap-1 shrink-0 cursor-pointer"
+                                    title={isRTL ? 'معاينة وطباعة مستند الحركة كتقرير PDF للسلعة' : 'Preview and print PDF movement report for this item'}
+                                  >
+                                    <Printer className="h-3 w-3" />
+                                    <span>{isRTL ? 'تحميل/طباعة PDF 📄' : 'Export PDF 📄'}</span>
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Display Custom Attributes in expanded panel if present */}
@@ -1368,7 +1493,7 @@ const ProductsView = React.memo(function ProductsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-50 dark:divide-zinc-805/25 font-medium">
-                {filteredInventoryMovements.length === 0 ? (
+                {paginatedInventoryMovements.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-gray-400 dark:text-zinc-500">
                       <div className="flex flex-col items-center justify-center gap-2">
@@ -1385,7 +1510,7 @@ const ProductsView = React.memo(function ProductsView({
                     </td>
                   </tr>
                 ) : (
-                  filteredInventoryMovements.map((move, index) => {
+                  paginatedInventoryMovements.map((move, index) => {
                     const movementProfit = (move.retailPrice - move.wholesalePrice) * move.quantity;
 
                     return (
@@ -1408,15 +1533,15 @@ const ProductsView = React.memo(function ProductsView({
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-2">
                             <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold ${move.badgeColor}`}>
-                              {move.type === 'deduction' ? (
+                              {move.type === 'deduction' || move.type === 'manual_subtract' ? (
                                 <ArrowDownRight className="h-3 w-3 inline shrink-0" />
-                              ) : move.type === 'refund' ? (
+                              ) : move.type === 'refund' || move.type === 'restock' || move.type === 'addition' || move.type === 'manual_add' ? (
                                 <ArrowUpRight className="h-3 w-3 inline shrink-0" />
                               ) : (
                                 <SlidersHorizontal className="h-3 w-3 inline shrink-0" />
                               )}
                               <span className="mr-0.5 ml-0.5">
-                                {move.type === 'deduction' ? UI.moveDeduction : move.type === 'refund' ? UI.moveRefund : UI.moveReserved}
+                                {getMoveTypeLabel(move.type, move.textAr, isRTL)}
                               </span>
                             </span>
                             <span className="text-[10.5px] text-zinc-500 dark:text-zinc-400 max-w-xs truncate">
@@ -1427,9 +1552,9 @@ const ProductsView = React.memo(function ProductsView({
 
                         {/* Quantity change column */}
                         <td className="px-5 py-3.5 text-center font-mono font-black text-xs">
-                          {move.type === 'deduction' ? (
+                          {move.type === 'deduction' || move.type === 'manual_subtract' ? (
                             <span className="text-rose-500">-{move.quantity} {isRTL ? 'قطعة' : 'pcs'}</span>
-                          ) : move.type === 'refund' ? (
+                          ) : move.type === 'refund' || move.type === 'restock' || move.type === 'addition' || move.type === 'manual_add' ? (
                             <span className="text-emerald-500">+{move.quantity} {isRTL ? 'قطعة' : 'pcs'}</span>
                           ) : (
                             <span className="text-amber-500">~{move.quantity} {isRTL ? 'حجز' : 'hold'}</span>
@@ -1471,14 +1596,83 @@ const ProductsView = React.memo(function ProductsView({
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Controls */}
+          {filteredInventoryMovements.length > 20 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-6 py-4 border-t border-zinc-100 dark:border-zinc-850 bg-zinc-50/50 dark:bg-zinc-900/10 no-print">
+              <div className="text-xs text-slate-500 dark:text-zinc-400 font-bold">
+                {isRTL ? (
+                  <>
+                    عرض <span className="font-sans text-indigo-650 dark:text-indigo-400 font-black">{Math.min(filteredInventoryMovements.length, (historyPage - 1) * 20 + 1)}</span>
+                    -
+                    <span className="font-sans text-indigo-650 dark:text-indigo-400 font-black">{Math.min(filteredInventoryMovements.length, historyPage * 20)}</span>
+                    {' '}من أصل{' '}
+                    <span className="font-sans text-indigo-650 dark:text-indigo-400 font-black">{filteredInventoryMovements.length}</span> حركة
+                  </>
+                ) : (
+                  <>
+                    Showing <span className="font-sans text-indigo-650 dark:text-indigo-400 font-black">{Math.min(filteredInventoryMovements.length, (historyPage - 1) * 20 + 1)}</span>
+                    -
+                    <span className="font-sans text-indigo-650 dark:text-indigo-400 font-black">{Math.min(filteredInventoryMovements.length, historyPage * 20)}</span>
+                    {' '}of{' '}
+                    <span className="font-sans text-indigo-650 dark:text-indigo-400 font-black">{filteredInventoryMovements.length}</span> movements
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                {/* Prev Button */}
+                <button
+                  type="button"
+                  disabled={historyPage === 1}
+                  onClick={() => setHistoryPage(p => Math.max(1, p - 1))}
+                  className="h-8 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-bold font-sans transition flex items-center justify-center gap-1 bg-white dark:bg-[#111625] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-gray-750 dark:text-gray-300 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-[#111625] cursor-pointer"
+                >
+                  {isRTL ? 'السابق' : 'Previous'}
+                </button>
+
+                {/* Page numbers block */}
+                <div className="flex items-center gap-1 max-w-[200px] sm:max-w-none overflow-x-auto py-1">
+                  {Array.from({ length: totalHistoryPages }, (_, i) => i + 1).map(pageNum => {
+                    const isSelected = pageNum === historyPage;
+                    return (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => setHistoryPage(pageNum)}
+                        className={`h-8 w-8 rounded-xl text-xs font-black font-sans transition cursor-pointer flex items-center justify-center ${
+                          isSelected 
+                            ? 'bg-indigo-650 text-white shadow-sm shadow-indigo-550/15'
+                            : 'border border-zinc-200 dark:border-zinc-800 text-gray-700 dark:text-gray-400 bg-white dark:bg-[#111625] hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Next Button */}
+                <button
+                  type="button"
+                  disabled={historyPage === totalHistoryPages}
+                  onClick={() => setHistoryPage(p => Math.min(totalHistoryPages, p + 1))}
+                  className="h-8 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-bold font-sans transition flex items-center justify-center gap-1 bg-white dark:bg-[#111625] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-gray-750 dark:text-gray-300 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-[#111625] cursor-pointer"
+                >
+                  {isRTL ? 'التالي' : 'Next'}
+                </button>
+              </div>
+            </div>
+          )}
+          </div>
         </div>
-      </div>
       </div>
       ) : (
         <InventoryReports 
           language={language}
           products={products}
           orders={orders}
+          manualMovements={inventoryMovements}
         />
       )}
 
@@ -1980,8 +2174,6 @@ const ProductsView = React.memo(function ProductsView({
             </motion.div>
           </div>
         )}
-
-        {/* QUICK STOCK ADJUST MODAL */}
         {adjustingProduct && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
             {/* Backdrop */}
@@ -2054,7 +2246,7 @@ const ProductsView = React.memo(function ProductsView({
                       onClick={() => setAdjustType('subtract')}
                       className={`h-11 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                         adjustType === 'subtract'
-                          ? 'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/20 dark:text-rose-450 dark:border-rose-900/60 font-black'
+                          ? 'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-955/20 dark:text-rose-450 dark:border-rose-900/60 font-black'
                           : 'bg-white dark:bg-[#111625] text-gray-500 border-zinc-200 dark:border-zinc-800'
                       }`}
                     >
@@ -2115,7 +2307,196 @@ const ProductsView = React.memo(function ProductsView({
           </div>
         )}
 
+        {/* RESTOCK SUPPLY MODAL */}
+        {isRestockModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsRestockModalOpen(false)}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm cursor-pointer"
+            />
+
+            {/* Modal Box */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 15 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 15 }}
+              className="relative w-full max-w-lg overflow-hidden rounded-[28px] bg-white p-6 shadow-2xl border border-indigo-150/40 dark:border-zinc-800/40 dark:bg-[#0c0f17] text-start font-sans"
+              dir={isRTL ? 'rtl' : 'ltr'}
+            >
+              <div className="flex items-center justify-between border-b border-indigo-50 dark:border-zinc-800/40 pb-3 mb-4">
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-lg bg-indigo-100 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                    <ArrowUpRight className="h-4.5 w-4.5 stroke-[2.5]" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                      {isRTL ? 'توريد بضاعة جديدة للمخزن' : 'New Goods Restock Intake'}
+                    </h3>
+                    <p className="text-[10px] text-gray-400 mt-0.5">
+                      {isRTL 
+                        ? 'إدخال كميات جديدة ومزامنتها في المستودع دون التأثير على تقارير وحسابات المبيعات السابقة' 
+                        : 'Replenish inventory stock smoothly without altering historic ledger sales analytics'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsRestockModalOpen(false)}
+                  className="rounded-lg p-1 text-gray-450 hover:bg-gray-100 dark:hover:bg-zinc-800 transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {products.length === 0 ? (
+                <div className="py-6 text-center text-xs text-gray-450">
+                  {isRTL ? 'يرجى إضافة سلع جديدة للكتالوج أولاً ليتسنى لك توريد كمياتها.' : 'Please add standard catalog products first before restocking.'}
+                </div>
+              ) : (
+                <form onSubmit={handleSaveRestock} className="space-y-4">
+                  {/* Select Product */}
+                  <div>
+                    <label className="block text-slate-500 dark:text-zinc-400 text-xs font-bold mb-1.5">
+                      {isRTL ? 'اختر المنتج المراد توريده:' : 'Select Target Product:'}
+                    </label>
+                    <select
+                      id="restock-product-select"
+                      required
+                      value={restockProductId}
+                      onChange={(e) => setRestockProductId(e.target.value)}
+                      className="w-full h-11 px-3.5 text-xs font-semibold rounded-xl border border-zinc-205 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-900/40 text-gray-900 dark:text-white focus:border-indigo-500 focus:outline-none transition cursor-pointer"
+                    >
+                      <option value="">{isRTL ? '-- اختر منتجاً من القائمة --' : '-- Choose Product --'}</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} {p.sku ? `(${p.sku})` : ''} - [ {isRTL ? `المخزون الحالي: ${p.stock}` : `Current Stock: ${p.stock}`} ]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Product Details Preview */}
+                  {restockProductId && (
+                    (() => {
+                      const selectedP = products.find(p => p.id === restockProductId);
+                      if (!selectedP) return null;
+                      return (
+                        <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-indigo-50/30 dark:bg-indigo-950/10 border border-indigo-100/40 dark:border-zinc-805/30 text-xs">
+                          <div>
+                            <span className="block text-[10px] text-gray-400 dark:text-zinc-550 font-bold uppercase">
+                              {isRTL ? 'رمز السلعة SKU:' : 'Product SKU Code:'}
+                            </span>
+                            <span className="block font-mono font-bold text-gray-800 dark:text-zinc-200 mt-0.5">
+                              {selectedP.sku || 'N/A'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-gray-400 dark:text-zinc-550 font-bold uppercase">
+                              {isRTL ? 'سعر الشراء (الجملة):' : 'Procurement Cost:'}
+                            </span>
+                            <span className="block font-sans font-bold text-gray-800 dark:text-zinc-200 mt-0.5">
+                              {selectedP.wholesalePrice ? `${selectedP.wholesalePrice} ${isRTL ? 'ج.م' : 'EGP'}` : `${Math.round(selectedP.price * 0.7)} ${isRTL ? 'ج.م' : 'EGP'}`}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-gray-400 dark:text-zinc-550 font-bold uppercase">
+                              {isRTL ? 'المخزون الحالي:' : 'Current Stock:'}
+                            </span>
+                            <span className="block font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                              {selectedP.stock} {isRTL ? 'قطعة' : 'pcs'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-gray-400 dark:text-zinc-550 font-bold uppercase">
+                              {isRTL ? 'المخزون بعد الإضافة:' : 'Resulting Stock:'}
+                            </span>
+                            <span className="block font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                              {selectedP.stock + restockQuantity} {isRTL ? 'قطعة 📈' : 'pcs 📈'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
+
+                  {/* Restock Quantity */}
+                  <div>
+                    <label className="block text-slate-500 dark:text-zinc-400 text-xs font-bold mb-1.5">
+                      {isRTL ? 'الكمية الجديدة المراد إضافتها:' : 'Restock Quantity To Add:'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={restockQuantity}
+                      onChange={(e) => setRestockQuantity(Math.max(1, Number(e.target.value)))}
+                      className="w-full h-11 px-3.5 text-xs font-semibold rounded-xl border border-zinc-205 dark:border-zinc-800 bg-white dark:bg-[#111625] text-gray-900 dark:text-white focus:border-indigo-500 focus:outline-none transition font-mono"
+                    />
+                  </div>
+
+                  {/* Note / Source */}
+                  <div>
+                    <label className="block text-slate-500 dark:text-zinc-450 text-xs font-bold mb-1.5">
+                      {isRTL ? 'اسم المورد / بيان الشحنة كـ (ملاحظة):' : 'Supplier Name / Batch Note (Optional):'}
+                    </label>
+                    <input
+                      type="text"
+                      value={restockNoteText}
+                      onChange={(e) => setRestockNoteText(e.target.value)}
+                      placeholder={isRTL ? 'مثال: توريد دفعة شحن رقم #300، شركة النور للتوزيع...' : 'Example: Batch import #352, main distributor...'}
+                      className="w-full h-11 px-3.5 text-xs font-semibold rounded-xl border border-zinc-205 dark:border-zinc-800 bg-white dark:bg-[#111625] text-gray-900 dark:text-white focus:border-indigo-500 focus:outline-none transition"
+                    />
+                  </div>
+
+                  {/* Submit buttons */}
+                  <div className="flex items-center gap-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-850">
+                    <button
+                      type="button"
+                      onClick={() => setIsRestockModalOpen(false)}
+                      className="h-11 flex-1 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-gray-700 dark:text-gray-300 font-bold text-xs transition cursor-pointer"
+                    >
+                      {isRTL ? 'إلغاء' : 'Cancel'}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!restockProductId}
+                      className={`h-11 flex-1 rounded-xl font-bold text-xs transition cursor-pointer shadow-md text-white ${
+                        restockProductId 
+                          ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/10' 
+                          : 'bg-zinc-300 dark:bg-zinc-850 cursor-not-allowed text-zinc-450'
+                      }`}
+                    >
+                      {isRTL ? 'تأكيد التوريد وإضافة للمخزن' : 'Confirm Restock & Save'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </motion.div>
+          </div>
+        )}
+
       </AnimatePresence>
+
+      {/* Product movement printable ledger sheet PDF/Print modal */}
+      {printingProductReport && (
+        <PrintProductReportModal
+          isOpen={printingProductReport !== null}
+          product={printingProductReport}
+          movements={(() => {
+            const p = printingProductReport;
+            return inventoryMovements.filter(move => 
+              move.productName.trim().toLowerCase() === p.name.trim().toLowerCase() ||
+              (move.sku && move.sku !== 'N/A' && move.sku.trim().toLowerCase() === p.sku.trim().toLowerCase())
+            );
+          })()}
+          onClose={() => setPrintingProductReport(null)}
+          language={language}
+        />
+      )}
 
     </div>
   );

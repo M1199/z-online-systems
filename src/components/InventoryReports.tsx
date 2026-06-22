@@ -13,12 +13,14 @@ interface InventoryReportsProps {
   language: 'ar' | 'en';
   products: Product[];
   orders: Order[];
+  manualMovements?: any[];
 }
 
 export default function InventoryReports({
   language,
   products,
-  orders
+  orders,
+  manualMovements = []
 }: InventoryReportsProps) {
   const isRTL = language === 'ar';
 
@@ -279,6 +281,52 @@ export default function InventoryReports({
     return productMovementsData.reduce((sum, p) => sum + p.sold, 0);
   }, [productMovementsData]);
 
+  // Calculate restocks, replenishments, manual additions dynamically!
+  const restockStats = useMemo(() => {
+    let totalQtyAdded = 0;
+    let totalValueAdded = 0;
+    let addedProductsCount = 0;
+
+    // To prevent counting a single product twice as 'added', we can track product count
+    const uniqueAddedSkus = new Set<string>();
+
+    (manualMovements || []).forEach(move => {
+      const lowerText = (move.textAr || '').toLowerCase();
+      // Heuristic detection of additions: types are addition, restock, manual_add or has addition keywords
+      const isAddition = move.type === 'addition' || 
+                         move.type === 'new_product' ||
+                         move.type === 'restock' || 
+                         move.type === 'replenish' ||
+                         move.type === 'manual_add' ||
+                         lowerText.includes('توريد') || 
+                         lowerText.includes('إضافة للمخزن') || 
+                         lowerText.includes('إضافة منتج') ||
+                         lowerText.includes('تسجيل منتج') ||
+                         (move.type === 'refund' && move.quantity > 0 && move.orderId === 'MANUAL');
+
+      if (isAddition) {
+        const qty = Number(move.quantity || 0);
+        totalQtyAdded += qty;
+        
+        // Find corresponding product wholesale price fallback
+        const wholesale = Number(move.wholesalePrice || move.retailPrice * 0.75 || 0);
+        totalValueAdded += qty * wholesale;
+
+        if (move.sku) {
+          uniqueAddedSkus.add(move.sku);
+        }
+      }
+    });
+
+    addedProductsCount = uniqueAddedSkus.size;
+
+    return {
+      totalQtyAdded,
+      totalValueAdded,
+      addedProductsCount
+    };
+  }, [manualMovements]);
+
   return (
     <div className="space-y-6">
       
@@ -465,6 +513,72 @@ export default function InventoryReports({
           </div>
         </div>
 
+      </div>
+
+      {/* Dynamic Supply Restock section */}
+      <div className="rounded-3xl bg-slate-50 dark:bg-[#13192a] border border-dashed border-indigo-200 dark:border-indigo-950/20 p-5 mt-4 text-start">
+        <div className="flex items-center gap-2 mb-4">
+          <div className="bg-emerald-500/10 text-emerald-500 p-2 rounded-2xl">
+            <TrendingUp className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h4 className="font-sans text-xs font-black text-gray-900 dark:text-white">
+              {isRTL ? '📥 التحليلات التلقائية لعمليات التوريد والمخزون المضاف' : '📥 Automated Supply, Intake & Restocks Performance'}
+            </h4>
+            <p className="text-[10px] text-zinc-400 dark:text-zinc-500">
+              {isRTL 
+                ? 'مؤشرات تُحتسب ديناميكياً بناءً على حركات التوريد وإدخال المنتجات الجديدة المسجلة في السجلات.' 
+                : 'Real-time counters computed automatically from manually logged restocks and product expansions.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Total restocked quantity */}
+          <div className="bg-white dark:bg-[#111625] p-4 rounded-2xl border border-zinc-150 dark:border-zinc-850/30 flex items-center gap-3">
+            <div className="h-9 w-9 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-500 rounded-xl flex items-center justify-center font-bold">
+              +
+            </div>
+            <div>
+              <span className="block text-[9.5px] font-bold text-gray-400 uppercase tracking-wide">
+                {isRTL ? 'إجمالي مخزون التوريد المضاف' : 'Total Supplied Pieces'}
+              </span>
+              <span className="font-sans text-sm font-black text-emerald-600 dark:text-emerald-400">
+                {restockStats.totalQtyAdded.toLocaleString()} {isRTL ? 'قطعة' : 'pcs'}
+              </span>
+            </div>
+          </div>
+
+          {/* Investment value added */}
+          <div className="bg-white dark:bg-[#111625] p-4 rounded-2xl border border-zinc-150 dark:border-zinc-850/30 flex items-center gap-3">
+            <div className="h-9 w-9 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500 rounded-xl flex items-center justify-center font-bold">
+              {isRTL ? 'ج.م' : 'EGP'}
+            </div>
+            <div>
+              <span className="block text-[9.5px] font-bold text-gray-400 uppercase tracking-wide font-sans">
+                {isRTL ? 'القيمة المالية الشاملة للبضائع المضافة' : 'Procured Inventory Valuation'}
+              </span>
+              <span className="font-sans text-sm font-black text-indigo-650 dark:text-indigo-400">
+                {restockStats.totalValueAdded.toLocaleString()} {isRTL ? 'جنيه مصري' : 'EGP'}
+              </span>
+            </div>
+          </div>
+
+          {/* Dynamic product variants updated */}
+          <div className="bg-white dark:bg-[#111625] p-4 rounded-2xl border border-zinc-150 dark:border-zinc-850/30 flex items-center gap-3">
+            <div className="h-9 w-9 bg-amber-50 dark:bg-amber-950/40 text-amber-500 rounded-xl flex items-center justify-center font-bold">
+              📦
+            </div>
+            <div>
+              <span className="block text-[9.5px] font-bold text-gray-400 uppercase tracking-wide font-sans">
+                {isRTL ? 'المنتجات التي تم توريدها/إضافتها' : 'Unique Items Restocked'}
+              </span>
+              <span className="font-sans text-sm font-black text-amber-600 dark:text-amber-400">
+                {restockStats.addedProductsCount} {isRTL ? 'منتج مختلف' : 'products'}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Grid of Double Charts Section */}

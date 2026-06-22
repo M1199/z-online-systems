@@ -628,55 +628,6 @@ const SettingsView = React.memo(function SettingsView({
               </div>
             </div>
 
-            {/* CARD E: System Security & Authentication Credentials */}
-            <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
-                  <Lock className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="font-sans text-sm font-bold text-gray-800 dark:text-white leading-none">
-                    {isRTL ? "أمان النظام وبيانات الدخول للوحة التحكم" : "System Security & Dashboard Credentials"}
-                  </h3>
-                  <p className="mt-2 font-sans text-xs text-gray-400 dark:text-white leading-relaxed">
-                    {isRTL 
-                      ? "قم بتغيير اسم المستخدم وكلمة المرور لتأمين لوحة مبيعات متجرك ومزامنة البيانات اللحظية." 
-                      : "Modify the administrator username and password to secure your store analytics area and real-time syncing."}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
-                <div className="space-y-1.5">
-                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-300 uppercase tracking-wider">
-                    {isRTL ? "اسم المستخدم للوحة" : "Login Username"}
-                  </label>
-                  <input
-                    id="settings-username-input"
-                    type="text"
-                    value={tempLoginUsername}
-                    onChange={(e) => setTempLoginUsername(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/80 focus:ring-1 focus:ring-emerald-500/20"
-                    placeholder="admin"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="font-sans text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-                    {isRTL ? "كلمة المرور الجديدة" : "New Secure Password"}
-                  </label>
-                  <input
-                    id="settings-password-input"
-                    type="text"
-                    value={tempLoginPassword}
-                    onChange={(e) => setTempLoginPassword(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-gray-200/80 dark:border-gray-800/80 bg-gray-50/50 dark:bg-gray-900/40 px-4 text-xs font-semibold font-mono text-gray-900 dark:text-white outline-none transition-all focus:border-emerald-500/80 focus:ring-1 focus:ring-emerald-500/20 text-start"
-                    placeholder="Enter new password"
-                  />
-                </div>
-              </div>
-            </div>
-
             {/* CARD C: Palette Customizer (Sidebar Background color chooser) */}
             <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-gray-205 dark:border-[#1e293b]/50 space-y-5">
               <div className="flex items-start gap-3">

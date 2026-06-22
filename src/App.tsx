@@ -694,10 +694,10 @@ export default function App() {
         date: new Date().toLocaleString('ar-EG', { hour12: true }),
         rawDate: new Date().toISOString(),
         quantity: productItem.stock,
-        type: 'refund' as const, // acts as positive added stock (+)
-        textAr: `إضافة منتج جديد - تسوية رصيد أول المدة للمستودع`,
-        textEn: `New Product Added - Opening warehouse initial stock balance`,
-        badgeColor: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/20'
+        type: 'addition' as const, // represents positive initial catalog addition
+        textAr: `تسجيل منتج جديد - تسوية رصيد أول المدة للمستودع`,
+        textEn: `New Product Registered - Opening warehouse initial stock balance`,
+        badgeColor: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/20'
       };
     }
 
