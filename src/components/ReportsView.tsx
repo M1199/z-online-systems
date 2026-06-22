@@ -19,6 +19,23 @@ interface ReportsViewProps {
   theme: 'light' | 'dark';
 }
 
+const getOrderValue = (o: any) => {
+  if (o.total_price != null) return Number(o.total_price) || 0;
+  if (o.order_items_json) {
+    try {
+      const items = typeof o.order_items_json === 'string'
+        ? JSON.parse(o.order_items_json)
+        : o.order_items_json;
+      if (Array.isArray(items) && items.length > 0) {
+        return items.reduce((sum: number, item: any) => sum + (Number(item.price || item.total_price || 0) * Number(item.qty || item.quantity || 1)), 0);
+      }
+    } catch (e) {
+      console.error("Failed parsing order_items_json inside reports helper:", e);
+    }
+  }
+  return Number(o.price) || 0;
+};
+
 const ReportsView = memo(function ReportsView({ language, orders, theme }: ReportsViewProps) {
   const t = translations[language];
   const isDark = theme === 'dark';
@@ -115,7 +132,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
 
   const totalRevenue = filteredOrders
     .filter(o => o.status === 'delivered')
-    .reduce((sum, o) => sum + (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price), 0);
+    .reduce((sum, o) => sum + getOrderValue(o), 0);
 
   const avgOrderValue = deliveredCount > 0 
     ? Math.round(totalRevenue / deliveredCount) 
@@ -143,7 +160,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
     }
     prodMap[name].count += 1;
     if (o.status === 'delivered') {
-      prodMap[name].revenue += (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price);
+      prodMap[name].revenue += getOrderValue(o);
       prodMap[name].deliveredCount += 1;
     }
   });
@@ -162,7 +179,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
     provMap[prov].total += 1;
     if (o.status === 'delivered') {
       provMap[prov].delivered += 1;
-      provMap[prov].cash += (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price);
+      provMap[prov].cash += getOrderValue(o);
     } else if (o.status === 'cancelled') {
       provMap[prov].cancelled += 1;
     }
@@ -194,7 +211,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
     
     channelDataMap[matchedKey].count += 1;
     if (o.status === 'delivered') {
-      channelDataMap[matchedKey].revenue += (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price);
+      channelDataMap[matchedKey].revenue += getOrderValue(o);
     }
   });
 
@@ -317,11 +334,11 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
 
   // 1. Data for Sales Over Time (simulated distribution based on time indices of orders)
   const salesOverTimeData = [
-    { hour: '08:00', sales: Math.round(filteredOrders.slice(0, 1).reduce((s, o) => s + (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price), 0) || totalRevenue * 0.15), orders: 1 },
-    { hour: '10:00', sales: Math.round(filteredOrders.slice(1, 3).reduce((s, o) => s + (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price), 0) || totalRevenue * 0.35), orders: 2 },
-    { hour: '12:00', sales: Math.round(filteredOrders.slice(3, 5).reduce((s, o) => s + (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price), 0) || totalRevenue * 0.55), orders: 2 },
-    { hour: '14:00', sales: Math.round(filteredOrders.slice(5, 6).reduce((s, o) => s + (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price), 0) || totalRevenue * 0.7), orders: 1 },
-    { hour: '16:00', sales: Math.round(filteredOrders.slice(6, 7).reduce((s, o) => s + (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price), 0) || totalRevenue * 0.85), orders: 1 },
+    { hour: '08:00', sales: Math.round(filteredOrders.slice(0, 1).reduce((s, o) => s + getOrderValue(o), 0) || totalRevenue * 0.15), orders: 1 },
+    { hour: '10:00', sales: Math.round(filteredOrders.slice(1, 3).reduce((s, o) => s + getOrderValue(o), 0) || totalRevenue * 0.35), orders: 2 },
+    { hour: '12:00', sales: Math.round(filteredOrders.slice(3, 5).reduce((s, o) => s + getOrderValue(o), 0) || totalRevenue * 0.55), orders: 2 },
+    { hour: '14:00', sales: Math.round(filteredOrders.slice(5, 6).reduce((s, o) => s + getOrderValue(o), 0) || totalRevenue * 0.7), orders: 1 },
+    { hour: '16:00', sales: Math.round(filteredOrders.slice(6, 7).reduce((s, o) => s + getOrderValue(o), 0) || totalRevenue * 0.85), orders: 1 },
     { hour: '18:00', sales: totalRevenue, orders: filteredOrders.length }
   ];
 
@@ -343,7 +360,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
       return !isNaN(time) && time >= startOfDay && time <= endOfDay;
     });
 
-    const salesVolume = dayOrders.reduce((sum, o) => sum + (o.status !== 'cancelled' ? (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price) : 0), 0);
+    const salesVolume = dayOrders.reduce((sum, o) => sum + (o.status !== 'cancelled' ? getOrderValue(o) : 0), 0);
     const count = dayOrders.length;
     
     const dayName = isRTL ? daysOfWeekAr[d.getDay()] : daysOfWeekEn[d.getDay()];
@@ -798,7 +815,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
                 }
                 prodMap[name].count += 1;
                 if (o.status === 'delivered') {
-                  prodMap[name].revenue += (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price);
+                  prodMap[name].revenue += getOrderValue(o);
                 }
                 if (o.status === 'delivered') {
                   prodMap[name].deliveredCount += 1;
@@ -876,7 +893,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
                 provMap[prov].total += 1;
                 if (o.status === 'delivered') {
                   provMap[prov].delivered += 1;
-                  provMap[prov].cash += (o.total_price !== undefined && o.total_price !== null ? o.total_price : o.price);
+                  provMap[prov].cash += getOrderValue(o);
                 } else if (o.status === 'cancelled') {
                   provMap[prov].cancelled += 1;
                 }

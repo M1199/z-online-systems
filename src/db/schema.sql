@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS public.orders (
   subtotal NUMERIC DEFAULT 0,
   total_price NUMERIC DEFAULT 0,
   order_items_json JSONB,
-  order_summary TEXT
+  order_summary TEXT,
+  stock_deducted BOOLEAN DEFAULT FALSE,
+  product_id VARCHAR(100)
 );
 
 -- إدارة الحماية والأمان (RLS-Row Level Security) لجدول الطلبات

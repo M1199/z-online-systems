@@ -154,6 +154,8 @@ export default function Sidebar({
               <button
                 id={`sidebar-tab-${item.id}`}
                 key={item.id}
+                aria-current={isActive ? 'page' : undefined}
+                aria-label={item.text}
                 onClick={() => {
                   setActiveTab(item.id);
                   setIsOpen(false);

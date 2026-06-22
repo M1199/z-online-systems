@@ -547,10 +547,10 @@ function setupCoreApp() {
   // 4. Update order status dynamically in DB
   app.put(["/api/orders/:id", "/api/orders/:id/"], (req, res) => {
     const { id } = req.params;
-    const { status } = req.body;
+    const { status, stock_deducted } = req.body;
 
-    if (!status) {
-      return res.status(400).json({ success: false, error: "Status field is required." });
+    if (!status && stock_deducted === undefined) {
+      return res.status(400).json({ success: false, error: "Status or stock_deducted field is required in payload." });
     }
 
     const currentOrders = getOrders();
@@ -560,12 +560,17 @@ function setupCoreApp() {
       return res.status(404).json({ success: false, error: "Order not found." });
     }
 
-    currentOrders[orderIndex].status = status;
+    if (status) {
+      currentOrders[orderIndex].status = status;
+    }
+    if (stock_deducted !== undefined) {
+      currentOrders[orderIndex].stock_deducted = stock_deducted;
+    }
     saveOrders(currentOrders);
 
     res.json({
       success: true,
-      message: "Order status updated successfully",
+      message: "Order status/stock updated successfully",
       order: currentOrders[orderIndex]
     });
   });

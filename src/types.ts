@@ -19,6 +19,8 @@ export interface Order {
   quantity?: number;
   order_items_json?: any;
   order_summary?: string;
+  stock_deducted?: boolean;
+  product_id?: string;
 }
 
 export interface NotificationItem {

@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Product, Order } from '../types';
 import { PRODUCTS_SQL_SCHEMA, MOVEMENTS_SQL_SCHEMA, INVENTORY_HISTORY_SQL_SCHEMA } from '../db/schema';
 import InventoryReports from './InventoryReports';
+import EmptyState from './EmptyState';
 import {
   BarChart,
   Bar,
@@ -925,13 +926,8 @@ const ProductsView = React.memo(function ProductsView({
               
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-16 text-center text-gray-400 dark:text-zinc-500">
-                    <div className="flex flex-col items-center justify-center gap-3">
-                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-slate-50 dark:bg-zinc-900 text-slate-400 dark:text-zinc-500">
-                        <Package className="h-6 w-6 stroke-[1.5]" />
-                      </div>
-                      <span className="text-xs font-bold">{UI.noProducts}</span>
-                    </div>
+                  <td colSpan={8}>
+                    <EmptyState type="products" language={language} />
                   </td>
                 </tr>
               ) : (

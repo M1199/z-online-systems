@@ -189,7 +189,11 @@ export default function InventoryReports({
         .reduce((sum, o) => sum + (o.quantity || 1), 0);
 
       const refundedQty = productOrders
-        .filter(o => o.status === 'returned' || o.status === 'cancelled')
+        .filter(o => o.status === 'returned')
+        .reduce((sum, o) => sum + (o.quantity || 1), 0);
+
+      const cancelledQty = productOrders
+        .filter(o => o.status === 'cancelled')
         .reduce((sum, o) => sum + (o.quantity || 1), 0);
 
       const reservedQty = productOrders
@@ -208,6 +212,7 @@ export default function InventoryReports({
         stock: currentStock,
         sold: soldQty,
         refunded: refundedQty,
+        cancelled: cancelledQty,
         reserved: reservedQty,
         turnoverRate
       };

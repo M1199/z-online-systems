@@ -9,6 +9,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
 import PrintOrdersReportModal from './PrintOrdersReportModal';
+import EmptyState from './EmptyState';
 
 
 interface OrdersTableProps {
@@ -502,19 +503,13 @@ const OrdersTable = memo(function OrdersTable({
           </table>
         </div>
 
-        {/* Empty state overlay */}
+        {/* Empty State */}
         {sortedOrders.length === 0 && (
-          <div className="flex flex-col items-center justify-center p-16 text-center text-gray-400 dark:text-gray-500">
-            <SlidersHorizontal className="h-10 w-10 text-gray-300 dark:text-gray-700 animate-bounce" />
-            <h4 className="mt-4 font-sans text-sm font-bold text-gray-700 dark:text-gray-300">
-              {language === 'ar' ? 'لا توجد نتائج مطابقة' : 'No matching records found'}
-            </h4>
-            <p className="mt-1.5 font-sans text-xs text-gray-400 dark:text-gray-500 max-w-xs">
-              {language === 'ar' 
-                ? 'جرب البحث بقيم بديلة أو قم بإزالة مرشحات الحالات للعثور على النتائج المطلوبة.' 
-                : 'Try adjusting filters or modifying keywords to verify database elements.'}
-            </p>
-          </div>
+          <EmptyState
+            type={searchQuery ? 'search' : 'orders'}
+            language={language}
+            searchQuery={searchQuery}
+          />
         )}
 
         {/* Pagination Bar */}

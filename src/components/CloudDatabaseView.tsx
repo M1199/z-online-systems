@@ -36,6 +36,7 @@ import { Order, OrderStatus, Product } from '../types';
 import { ORDERS_SQL_SCHEMA } from '../db/schema';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
+import EmptyState from './EmptyState';
 
 interface CloudDatabaseViewProps {
   language: 'ar' | 'en';
@@ -287,7 +288,7 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
   const handleExportToCSV = () => {
     try {
       const exportedCount = sortedOrders.length;
-      const exportedTotal = sortedOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+      const exportedTotal = sortedOrders.reduce((sum, o) => sum + (o.total_price || o.price || 0), 0);
       const exportedAvg = exportedCount > 0 ? Math.round(exportedTotal / exportedCount) : 0;
       const exportedDelivered = sortedOrders.filter(o => o.status === 'delivered').length;
 
@@ -425,12 +426,14 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
       customerSource: row.visit_source || row.customer_source || row.customerSource || row.source || 'WhatsApp',
       date: row.created_at || row.created_at === null ? (row.created_at ? new Date(row.created_at).toLocaleString() : new Date().toLocaleString()) : (row.date ? new Date(row.date).toLocaleString() : new Date().toLocaleString()),
       rawDate: row.created_at || row.date || new Date().toISOString(),
-      shipping_cost: Number(row.shipping_cost) !== undefined && row.shipping_cost !== null ? Number(row.shipping_cost) : 0,
-      subtotal: Number(row.subtotal) !== undefined && row.subtotal !== null ? Number(row.subtotal) : 0,
-      total_price: Number(row.total_price) !== undefined && row.total_price !== null ? Number(row.total_price) : Number(row.price) || 0,
+      shipping_cost: row.shipping_cost != null ? Number(row.shipping_cost) || 0 : 0,
+      subtotal: row.subtotal != null ? Number(row.subtotal) || 0 : 0,
+      total_price: row.total_price != null ? Number(row.total_price) || 0 : Number(row.price) || 0,
       quantity: row.quantity !== undefined && row.quantity !== null ? Number(row.quantity) : 1,
       order_items_json: row.order_items_json || null,
-      order_summary: row.order_summary || ''
+      order_summary: row.order_summary || '',
+      stock_deducted: !!row.stock_deducted,
+      product_id: row.product_id || ''
     };
   };
 
@@ -626,7 +629,7 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, statusFilter, governorateFilter, productFilter, dateFilter, customDateValue, sortField, sortOrder, language]);
+  }, [searchQuery, statusFilter, governorateFilter, productFilter, dateFilter, customDateValue, sortField, sortOrder]);
 
   // Sync database orders change back to parent state
   // Disabled continuous segment syncing to prevent parent master state corruption and infinite loops.
@@ -685,6 +688,10 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
         console.warn('Could not parse orderItemsJson, falling back to null:', err);
       }
 
+      const cleanName = (str: string) => str.trim().replace(/\s+/g, ' ').toLowerCase();
+      const matchedProduct = products.find(p => cleanName(p.name) === cleanName(formData.product || ''));
+      const product_id = matchedProduct ? matchedProduct.id : '';
+
       const finalPayload = {
         customer_name: formData.customerName,
         phone: formData.phone,
@@ -700,7 +707,9 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
         total_price: Number(formData.totalPrice) || Number(formData.price) || 0,
         quantity: Number(formData.quantity) || 1,
         order_items_json: parsedItems,
-        order_summary: formData.orderSummary || ''
+        order_summary: formData.orderSummary || '',
+        product_id,
+        stock_deducted: false
       };
 
       const { error: insertError } = await database
@@ -2027,20 +2036,11 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
             </div>
           </div>
         ) : orders.length === 0 ? (
-          <div className="rounded-2xl bg-gray-50 border border-dashed border-gray-200 p-8 text-start dark:bg-[#0e121e]/45 dark:border-gray-800 space-y-4">
-            <div className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-emerald-500" />
-              <h4 className="font-sans text-sm font-bold text-gray-700 dark:text-gray-300">
-                {isRTL ? 'قائمة الطلبات المباشرة فارغة حالياً' : 'No Direct Requests Logged Yet'}
-              </h4>
-            </div>
-            
-            <p className="font-sans text-xs text-gray-500 leading-relaxed max-w-2xl">
-              {isRTL
-                ? 'تم الاتصال بالخادم السحابي بنجاح وتأمين قنوات الاتصال، ولكن جدول orders لا يحتوي على أي صفوف حالياً.'
-                : 'Connection successful but the live table has no active records currently.'}
-            </p>
-          </div>
+          <EmptyState
+            type={searchQuery ? 'search' : 'orders'}
+            language={language}
+            searchQuery={searchQuery}
+          />
         ) : (
           <div className="space-y-4">
             {/* Bulk Update Controls Bar (appears only when raw select occurs) */}

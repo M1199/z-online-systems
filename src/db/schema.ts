@@ -33,7 +33,9 @@ CREATE TABLE public.orders (
   subtotal NUMERIC DEFAULT 0,
   total_price NUMERIC DEFAULT 0,
   order_items_json JSONB,
-  order_summary TEXT
+  order_summary TEXT,
+  stock_deducted BOOLEAN DEFAULT FALSE,
+  product_id VARCHAR(100)
 );
 
 -- 2. تفعيل صلاحيات الوصول العام لضمان الاتصال وقراءة وتحديث البيانات بنجاح في التطبيق

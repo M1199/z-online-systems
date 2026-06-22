@@ -55,11 +55,18 @@ body {
   font-family: 'Cairo', 'Inter', sans-serif;
 }
 
+/* 2. الـ override العام — بدون !important */
 * {
-  font-family: 'Cairo', 'Inter', sans-serif !important;
+  font-family: 'Cairo', 'Inter', sans-serif;
 }
 
-code, pre, .font-mono, [class*="font-mono"] {
+/* 3. الـ mono — بـ !important لأنه بعد الـ * */
+code,
+pre,
+.font-mono,
+[class*="font-mono"],
+kbd,
+samp {
   font-family: 'JetBrains Mono', monospace !important;
 }
 

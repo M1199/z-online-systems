@@ -13,6 +13,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
 import PrintOrdersReportModal from './PrintOrdersReportModal';
+import EmptyState from './EmptyState';
 
 interface CustomersViewProps {
   language: 'ar' | 'en';
@@ -2540,17 +2541,18 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                   })
                 ) : (
                   <tr>
-                    <td colSpan={9} className="px-5 py-12 text-center text-gray-400 dark:text-gray-500 font-sans text-xs">
-                      <AlertCircle className="h-7 w-7 text-gray-300 dark:text-gray-750 mx-auto mb-2.5 animate-bounce" style={{ animationDuration: '3s' }} />
-                      <div className="mb-3.5 font-sans font-medium text-gray-405 dark:text-zinc-400">{UI.noCustomersFound}</div>
-                      <button
-                        type="button"
-                        onClick={handleResetFilters}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-150 border border-indigo-100 text-indigo-600 dark:bg-zinc-900/40 dark:hover:bg-zinc-800 dark:text-indigo-400 dark:border-zinc-800 px-4 py-2 text-xs font-bold transition-all duration-200 cursor-pointer shadow-xs active:scale-95"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        <span>{UI.reset}</span>
-                      </button>
+                    <td colSpan={9}>
+                      <EmptyState type="customers" language={language} />
+                      <div className="text-center pb-8">
+                        <button
+                          type="button"
+                          onClick={handleResetFilters}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-150 border border-indigo-100 text-indigo-600 dark:bg-zinc-900/40 dark:hover:bg-zinc-800 dark:text-indigo-400 dark:border-zinc-800 px-4 py-2 text-xs font-bold transition-all duration-200 cursor-pointer shadow-xs active:scale-95"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>{UI.reset}</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )}

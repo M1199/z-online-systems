@@ -79,6 +79,7 @@ export default function Header({
         <button
           id="sidebar-toggle-mobile"
           onClick={onOpenSidebar}
+          aria-label={isRTL ? 'فتح القائمة الجانبية' : 'Open sidebar'}
           className="flex h-10 w-10 items-center justify-center rounded-xl border border-gray-100 text-gray-700 hover:bg-gray-100 dark:border-gray-800/40 dark:text-gray-300 dark:hover:bg-gray-800 shrink-0"
           title={isRTL ? "إظهار/إخفاء القائمة الجانبية" : "Toggle Sidebar"}
         >
@@ -125,6 +126,7 @@ export default function Header({
             id="manual-refresh-btn"
             onClick={manualRefreshTrigger}
             disabled={isRefreshing}
+            aria-label={isRTL ? 'تحديث البيانات يدوياً' : 'Manual refresh'}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800"
             title={t.manualRefresh}
           >
@@ -136,6 +138,7 @@ export default function Header({
         <button
           id="language-switch"
           onClick={toggleLanguage}
+          aria-label={language === 'ar' ? 'Switch to English' : 'التحويل للعربية'}
           className="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-50 border border-gray-100 text-gray-700 hover:bg-gray-100 dark:bg-gray-900/40 dark:border-gray-800/40 dark:text-gray-300 dark:hover:bg-gray-800"
           title={language === 'ar' ? 'Switch to English' : 'التحويل للعربية'}
         >
@@ -147,6 +150,7 @@ export default function Header({
         <button
           id="theme-switch"
           onClick={toggleTheme}
+          aria-label={theme === 'light' ? 'تفعيل الوضع الليلي' : 'تفعيل الوضع النهاري'}
           className="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-50 border border-gray-100 text-gray-700 hover:bg-gray-100 dark:bg-gray-900/40 dark:border-gray-800/40 dark:text-gray-300 dark:hover:bg-gray-800"
           title={theme === 'light' ? t.themeDark : t.themeLight}
         >
@@ -164,6 +168,7 @@ export default function Header({
                 markNotificationsAsRead();
               }
             }}
+            aria-label={`${isRTL ? 'الإشعارات' : 'Notifications'}${unreadCount > 0 ? ` - ${unreadCount} ${isRTL ? 'غير مقروءة' : 'unread'}` : ''}`}
             className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gray-50 border border-gray-100 text-gray-700 hover:bg-gray-100 dark:bg-gray-900/40 dark:border-gray-800/40 dark:text-gray-300 dark:hover:bg-gray-800"
           >
             <Bell className="h-4.5 w-4.5" />
