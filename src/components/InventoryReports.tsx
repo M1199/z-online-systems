@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Product, Order } from '../types';
 import { 
-  BarChart3, Award, Percent, ShoppingBag, SlidersHorizontal, Layers, TrendingUp, Search, X, Printer, FileText
+  BarChart3, Award, Percent, ShoppingBag, SlidersHorizontal, Layers, TrendingUp, Search, X, Printer, FileText, Download
 } from 'lucide-react';
 import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -26,6 +26,135 @@ export default function InventoryReports({
   const [internalSearch, setInternalSearch] = useState('');
   const [internalCategoryFilter, setInternalCategoryFilter] = useState('all');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
+
+  const handleDownloadPDF = async () => {
+    setIsDownloadingPDF(true);
+    try {
+      // Dynamically load html2pdf.js from CDN
+      const html2pdf = await new Promise<any>((resolve) => {
+        if ((window as any).html2pdf) {
+          resolve((window as any).html2pdf);
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        script.crossOrigin = 'anonymous';
+        script.onload = () => resolve((window as any).html2pdf);
+        script.onerror = () => resolve(null);
+        document.head.appendChild(script);
+      });
+
+      if (!html2pdf) {
+        alert(isRTL ? "فشل تحميل مكتبة PDF. يرجى التحقق من اتصال الإنترنت." : "Could not load PDF library. Please inspect internet connection.");
+        setIsDownloadingPDF(false);
+        return;
+      }
+
+      const element = document.getElementById('printable-inventory-report-manifest');
+      if (!element) {
+        setIsDownloadingPDF(false);
+        return;
+      }
+
+      const fileDate = new Date().toISOString().split('T')[0];
+      const opt = {
+        margin: [12, 12, 12, 12],
+        filename: isRTL ? `تقرير_حركة_المخزون_${fileDate}.pdf` : `inventory_turnover_report_${fileDate}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { 
+          scale: 2, 
+          useCORS: true,
+          letterRendering: true,
+          scrollX: 0,
+          scrollY: 0
+        },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+
+      // Generate PDF
+      await html2pdf().set(opt).from(element).save();
+    } catch (err) {
+      console.error("PDF download failed:", err);
+    } finally {
+      setIsDownloadingPDF(false);
+    }
+  };
+
+  const escapeCsvCell = (value: any): string => {
+    let str = value === undefined || value === null ? '' : String(value);
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+      str = '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+  };
+
+  const handleExportCSV = () => {
+    try {
+      const csvRows: string[][] = [];
+      const colProduct = isRTL ? 'اسم المنتج' : 'Product Name';
+      const colCategory = isRTL ? 'القسم / الفئة' : 'Category / Department';
+      const colSku = isRTL ? 'رمز SKU' : 'SKU Code';
+      const colStock = isRTL ? 'المخزون الحالي' : 'Stock Level';
+      const colSold = isRTL ? 'القطع المباعة' : 'Units Sold';
+      const colRefunded = isRTL ? 'مرتجع / ملغي' : 'Refunds / Cancelled';
+      const colTurnover = isRTL ? 'معدل الدوران (%)' : 'Turnover Rate (%)';
+      const colStatus = isRTL ? 'تقييم الطلب وحالة الحركة' : 'Status / Evaluation';
+
+      // Header row
+      csvRows.push([colProduct, colCategory, colSku, colStock, colSold, colRefunded, colTurnover, colStatus]);
+
+      // Data rows
+      filteredReportsData.forEach(item => {
+        let speedLabel = '';
+        if (item.turnoverRate > 40) {
+          speedLabel = isRTL ? 'حركة خاطفة 🔥' : 'Furious Demand 🔥';
+        } else if (item.turnoverRate > 15) {
+          speedLabel = isRTL ? 'طلب مستقر 📈' : 'Healthy Demand 📈';
+        } else if (item.sold > 0) {
+          speedLabel = isRTL ? 'حركة خاملة' : 'Slow Moving';
+        } else {
+          speedLabel = isRTL ? 'راكد (بلا مبيعات)' : 'No Sales Registered';
+        }
+
+        csvRows.push([
+          item.name,
+          item.category,
+          item.sku,
+          String(item.stock),
+          String(item.sold),
+          String(item.refunded),
+          `${item.turnoverRate}%`,
+          speedLabel
+        ]);
+      });
+
+      const csvString = csvRows
+        .map(row => row.map(escapeCsvCell).join(','))
+        .join('\n');
+
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + csvString], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      if (link.download !== undefined) {
+        const url = URL.createObjectURL(blob);
+        link.setAttribute('href', url);
+        
+        const fileDate = new Date().toISOString().split('T')[0];
+        const filename = isRTL 
+          ? `تقرير_حركة_المخزون_${fileDate}.csv`
+          : `inventory_turnover_report_${fileDate}.csv`;
+          
+        link.setAttribute('download', filename);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    } catch (err) {
+      console.error("Failed to export inventory report CSV:", err);
+    }
+  };
 
   // Static list of categories
   const categories = useMemo(() => {
@@ -246,14 +375,25 @@ export default function InventoryReports({
             </p>
           </div>
 
-          <button
-            onClick={() => setIsPrintModalOpen(true)}
-            className="no-print bg-[#10b981] hover:bg-[#0da673] active:scale-95 text-white font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 self-start md:self-auto transition duration-150 shadow-md shrink-0 border border-emerald-550/20 cursor-pointer"
-            id="print-pdf-report-btn"
-          >
-            <Printer className="w-4 h-4" />
-            <span>{isRTL ? 'عرض وطباعة التقرير (PDF)' : 'View & Print PDF Report'}</span>
-          </button>
+          <div className="flex flex-wrap gap-2.5 shrink-0 self-start md:self-auto">
+            <button
+              onClick={handleExportCSV}
+              className="no-print bg-slate-800 hover:bg-slate-750 active:scale-95 text-white font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition duration-150 shadow-md border border-slate-700 cursor-pointer"
+              id="export-inventory-csv-btn"
+            >
+              <Download className="w-4 h-4 text-[#10b981]" />
+              <span>{isRTL ? 'تحميل ملف Excel/CSV' : 'Download Excel/CSV'}</span>
+            </button>
+
+            <button
+              onClick={() => setIsPrintModalOpen(true)}
+              className="no-print bg-[#10b981] hover:bg-[#0da673] active:scale-95 text-white font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition duration-150 shadow-md border border-emerald-550/20 cursor-pointer"
+              id="print-pdf-report-btn"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{isRTL ? 'عرض وطباعة التقرير (PDF)' : 'View & Print PDF Report'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -341,18 +481,18 @@ export default function InventoryReports({
             </p>
           </div>
 
-          <div className="my-6 min-h-[240px] flex items-center justify-center">
+          <div className="my-6 min-h-[320px] flex items-center justify-center">
             {categoryChartData.length === 0 ? (
               <span className="text-xs text-gray-400">{isRTL ? 'لا تتوفر أقسام لعرضها حالياً' : 'No items catalog is present.'}</span>
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
+              <ResponsiveContainer width="100%" height={320}>
                 <PieChart>
                   <Pie
                     data={categoryChartData}
                     cx="50%"
                     cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
+                    innerRadius={65}
+                    outerRadius={95}
                     paddingAngle={4}
                     dataKey="value"
                   >
@@ -362,16 +502,16 @@ export default function InventoryReports({
                   </Pie>
                   <Tooltip 
                     contentStyle={{ 
-                      background: '#1f2937', 
-                      border: 'none', 
-                      borderRadius: '12px', 
-                      color: '#fff',
+                      background: '#111827', 
+                      border: '1px solid #1f2937', 
+                      borderRadius: '14px', 
+                      color: '#f3f4f6',
                       fontSize: '11px',
                       fontWeight: 'bold',
-                      textAlign: 'left'
+                      textAlign: isRTL ? 'right' : 'left'
                     }}
                   />
-                  <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '10px', color: '#888' }} />
+                  <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '10px', color: '#6b7280', fontWeight: 'bold' }} />
                 </PieChart>
               </ResponsiveContainer>
             )}
@@ -394,36 +534,52 @@ export default function InventoryReports({
             </p>
           </div>
 
-          <div className="my-6 min-h-[240px] flex items-center justify-center">
+          <div className="my-6 min-h-[320px] flex items-center justify-center">
             {productMovementsData.length === 0 ? (
               <span className="text-xs text-gray-400">{UI.noSalesToChart}</span>
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
+              <ResponsiveContainer width="100%" height={320}>
                 <BarChart
                   data={productMovementsData.slice(0, 8)}
                   layout="vertical"
-                  margin={{ top: 5, right: 30, left: 10, bottom: 5 }}
+                  margin={{ top: 5, right: 15, left: 20, bottom: 5 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.2} />
-                  <XAxis type="number" domain={[0, 100]} unit="%" tick={{ fontSize: 9 }} />
-                  <YAxis dataKey="name" type="category" width={90} tick={{ fontSize: 9 }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.15} horizontal={false} />
+                  <XAxis 
+                    type="number" 
+                    domain={[0, 100]} 
+                    unit="%" 
+                    tick={{ fontSize: 10, fill: '#6b7280', fontWeight: '500' }} 
+                    tickLine={false} 
+                    axisLine={false} 
+                  />
+                  <YAxis 
+                    dataKey="name" 
+                    type="category" 
+                    width={140} 
+                    tick={{ fontSize: 10, fill: '#4b5563', fontWeight: 'bold' }} 
+                    tickLine={false} 
+                    axisLine={false}
+                    tickFormatter={(v) => v.length > 20 ? `${v.substring(0, 18)}...` : v}
+                    orientation={isRTL ? 'right' : 'left'}
+                  />
                   <Tooltip
                     contentStyle={{ 
-                      background: '#1f2937', 
-                      border: 'none', 
-                      borderRadius: '12px', 
-                      color: '#fff',
+                      background: '#111827', 
+                      border: '1px solid #1f2937', 
+                      borderRadius: '14px', 
+                      color: '#f3f4f6',
                       fontSize: '11px',
                       fontWeight: 'bold',
                       textAlign: isRTL ? 'right' : 'left'
                     }}
                     formatter={(value) => [`${value}%`, isRTL ? 'سرعة تصريف السلعة' : 'Sales Rotation']}
                   />
-                  <Bar dataKey="turnoverRate" radius={[0, 6, 6, 0]}>
+                  <Bar dataKey="turnoverRate" radius={isRTL ? [9, 0, 0, 9] : [0, 9, 9, 0]} barSize={12}>
                     {productMovementsData.slice(0, 8).map((entry, index) => (
                       <Cell 
                         key={`cell-${index}`} 
-                        fill={entry.turnoverRate > 40 ? '#10b981' : entry.turnoverRate > 15 ? '#8b5cf6' : '#6366f1'} 
+                        fill={entry.turnoverRate > 40 ? '#10b981' : entry.turnoverRate > 15 ? '#6366f1' : '#f59e0b'} 
                       />
                     ))}
                   </Bar>
@@ -478,6 +634,24 @@ export default function InventoryReports({
                 <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
+
+            <button
+              onClick={handleExportCSV}
+              className="h-10 px-3.5 rounded-lg bg-indigo-55/40 hover:bg-indigo-100/60 border border-indigo-150 text-indigo-700 dark:bg-[#111625] dark:hover:bg-zinc-850 dark:border-zinc-800 dark:text-zinc-350 font-sans text-[11px] font-bold flex items-center gap-1.5 transition duration-150 cursor-pointer whitespace-nowrap"
+              title={isRTL ? 'تحميل جدول البيانات (CSV)' : 'Download Ledger (CSV)'}
+            >
+              <Download className="h-3.5 w-3.5 shrink-0 text-[#10b981]" />
+              <span className="hidden sm:inline">{isRTL ? 'تحميل CSV' : 'Export CSV'}</span>
+            </button>
+
+            <button
+              onClick={() => setIsPrintModalOpen(true)}
+              className="h-10 px-3.5 rounded-lg bg-emerald-55/40 hover:bg-emerald-100/65 border border-emerald-150/40 text-emerald-700 dark:bg-[#111625] dark:hover:bg-zinc-850 dark:border-zinc-800 dark:text-emerald-400 font-sans text-[11px] font-bold flex items-center gap-1.5 transition duration-150 cursor-pointer whitespace-nowrap"
+              title={isRTL ? 'معاينة وطباعة التقرير (PDF)' : 'Preview & Print Report (PDF)'}
+            >
+              <Printer className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">{isRTL ? 'طباعة تقرير' : 'Print PDF'}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -600,15 +774,30 @@ export default function InventoryReports({
                 <div className="flex items-center gap-2.5">
                   <button
                     type="button"
+                    disabled={isDownloadingPDF}
+                    onClick={handleDownloadPDF}
+                    className="h-9 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-emerald-500/10 select-none disabled:opacity-75"
+                  >
+                    {isDownloadingPDF ? (
+                      <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <FileText className="h-4 w-4 text-emerald-250" />
+                    )}
+                    <span>{isRTL ? "تحميل PDF" : "Download PDF"}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => {
+                      window.focus();
                       setTimeout(() => {
                         window.print();
                       }, 100);
                     }}
-                    className="h-9 px-4.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-emerald-500/10 select-none"
+                    className="h-9 px-3.5 rounded-xl bg-gray-150 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-gray-750 dark:text-zinc-200 font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-gray-250 dark:border-zinc-700"
                   >
                     <Printer className="h-4 w-4" />
-                    <span>{isRTL ? "تحميل PDF أو طباعة" : "Download PDF / Print"}</span>
+                    <span>{isRTL ? "طباعة" : "Print"}</span>
                   </button>
 
                   <button

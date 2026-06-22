@@ -8,8 +8,10 @@ import {
 import { 
   TrendingUp, Award, Layers, ShoppingBag, BadgeDollarSign, 
   Calendar, Clock, Printer, X, Copy, Check, FileDown, AlertCircle, Sparkles,
-  Filter
-} from 'lucide-react';
+  Filter, Receipt, FileText
+ } from 'lucide-react';
+import PrintOrdersReportModal from './PrintOrdersReportModal';
+import PrintMonthlyReportModal from './PrintMonthlyReportModal';
 
 interface ReportsViewProps {
   language: 'ar' | 'en';
@@ -23,6 +25,8 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
   const isRTL = language === 'ar';
 
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [isPrintOrdersReportOpen, setIsPrintOrdersReportOpen] = useState(false);
+  const [isPrintMonthlyReportOpen, setIsPrintMonthlyReportOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   // States for dynamic reporting filters
@@ -388,7 +392,7 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
         </div>
 
         {/* Display / Print Report Button */}
-        <div className="flex items-center gap-2 self-start sm:self-auto print:hidden">
+        <div className="flex items-center gap-2.5 self-start sm:self-auto print:hidden flex-wrap">
           <button
             onClick={() => {
               setShowPrintModal(true);
@@ -397,6 +401,28 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
           >
             <Printer className="h-4 w-4" />
             <span>{language === 'ar' ? 'عرض وطباعة التقارير والتحليلات' : 'Display & Print Analytics Report'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsPrintMonthlyReportOpen(true)}
+            disabled={filteredOrders.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-sans text-xs font-bold px-5 py-2.5 shadow-md shadow-emerald-550/15 cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-200 select-none disabled:opacity-50 disabled:cursor-not-allowed"
+            title={language === 'ar' ? "تصدير التقرير الشهري للطلبات بتنسيق مالي واحترافي كامل باللغة العربية" : "Export highly detailed monthly sales statement for accounting"}
+          >
+            <FileText className="h-4 w-4" />
+            <span>{language === 'ar' ? "التقرير الشهري (PDF)" : "Monthly Report (PDF)"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsPrintOrdersReportOpen(true)}
+            disabled={filteredOrders.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white font-sans text-xs font-bold px-5 py-2.5 shadow-md shadow-indigo-600/15 cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-200 select-none disabled:opacity-50 disabled:cursor-not-allowed"
+            title={language === 'ar' ? "تصدير وطباعة كشف بوالص الطلبات الحالية كملف PDF" : "Export currently filtered orders invoices to PDF file"}
+          >
+            <Receipt className="h-4 w-4" />
+            <span>{language === 'ar' ? "بوالص الشحن (PDF)" : "Airway Bills (PDF)"}</span>
           </button>
         </div>
       </div>
@@ -1227,7 +1253,21 @@ const ReportsView = memo(function ReportsView({ language, orders, theme }: Repor
         </div>
       )}
 
+      {/* Comprehensive Shipping & Manifest Bill Export PDF Modal */}
+      <PrintOrdersReportModal
+        orders={filteredOrders}
+        isOpen={isPrintOrdersReportOpen}
+        onClose={() => setIsPrintOrdersReportOpen(false)}
+        language={language}
+      />
 
+      {/* Corporate Monthly Statement Financial PDF Modal */}
+      <PrintMonthlyReportModal
+        orders={filteredOrders}
+        isOpen={isPrintMonthlyReportOpen}
+        onClose={() => setIsPrintMonthlyReportOpen(false)}
+        language={language}
+      />
 
     </div>
   );

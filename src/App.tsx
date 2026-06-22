@@ -625,16 +625,6 @@ export default function App() {
     ];
   });
 
-  // Track which order status changes have already triggered inventory deductions to prevent duplicate/accidental counts
-  const [deductedOrderIds, setDeductedOrderIds] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('deductedOrderIds');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
   // Persist products list
   useEffect(() => {
     localStorage.setItem('localProducts', JSON.stringify(products));
@@ -655,102 +645,6 @@ export default function App() {
       syncProductsToServer();
     }
   }, [products]);
-
-  // Persist deducted order list
-  useEffect(() => {
-    localStorage.setItem('deductedOrderIds', JSON.stringify(deductedOrderIds));
-  }, [deductedOrderIds]);
-
-  // Sync automatic inventory deductions when order status is updated to 'shipped' or 'delivered'
-  useEffect(() => {
-    if (!orders || orders.length === 0) return;
-
-    let modified = false;
-    let nextProducts = [...products];
-    let nextDeducted = [...deductedOrderIds];
-
-    orders.forEach(order => {
-      const isDeducted = nextDeducted.includes(order.id);
-      const isDeductible = order.status === 'shipped' || order.status === 'delivered';
-      const qty = order.quantity || 1;
-
-      if (isDeductible && !isDeducted) {
-        // Find product index (flexible matching)
-        const pIdx = nextProducts.findIndex(p => p.name.trim().toLowerCase() === (order.product || '').trim().toLowerCase());
-        if (pIdx !== -1) {
-          nextProducts[pIdx] = {
-            ...nextProducts[pIdx],
-            stock: Math.max(0, nextProducts[pIdx].stock - qty)
-          };
-          modified = true;
-          
-          // Dispatch notification warning about low stock
-          const updatedStock = nextProducts[pIdx].stock;
-          if (updatedStock <= nextProducts[pIdx].minStock) {
-            const notifTextAr = `⚠️ تنبيه بقرب نفاذ المخزون: المنتج "${nextProducts[pIdx].name}" المتبقي منه هو ${updatedStock} قطعة فقط!`;
-            const notifTextEn = `⚠️ Low Stock Alert: Product "${nextProducts[pIdx].name}" is running low. Only ${updatedStock} pcs left!`;
-            const lowNotif: NotificationItem = {
-              id: `notif-stock-warning-${Date.now()}-${nextProducts[pIdx].id}`,
-              textAr: notifTextAr,
-              textEn: notifTextEn,
-              timeAr: 'قبل قليل',
-              timeEn: 'Just now',
-              read: false,
-              type: 'warning'
-            };
-            setNotifications(prev => [lowNotif, ...prev]);
-          }
-        } else {
-          // Dyn category builder
-          const newP: Product = {
-            id: `prod-dyn-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            name: order.product || 'منتج مجهول',
-            sku: `SKU-${order.product?.slice(0, 3).toUpperCase() || 'UNK'}-${Math.floor(100+Math.random()*900)}`,
-            price: order.price || 0,
-            wholesalePrice: Math.round((order.price || 100) * 0.7),
-            retailPrice: order.price || 0,
-            stock: Math.max(0, 49),
-            minStock: 10,
-            categoryAr: "عام",
-            categoryEn: "General"
-          };
-          nextProducts.push(newP);
-          modified = true;
-        }
-        setToastMessage({
-          ar: `📦 تم خصم قطعة من المنتج "${order.product || 'المنتج'}" تلقائياً من مخزونك لتحديث حالته !`,
-          en: `📦 Deducted 1 piece of "${order.product || 'product'}" because of status transition !`
-        });
-        setTimeout(() => setToastMessage(null), 3000);
-        nextDeducted.push(order.id);
-      } 
-      else if (!isDeductible && isDeducted) {
-        // Refund inventory items because status shifted back
-        const pIdx = nextProducts.findIndex(p => p.name.trim().toLowerCase() === (order.product || '').trim().toLowerCase());
-        if (pIdx !== -1) {
-          nextProducts[pIdx] = {
-            ...nextProducts[pIdx],
-            stock: nextProducts[pIdx].stock + qty
-          };
-          modified = true;
-        }
-        nextDeducted = nextDeducted.filter(id => id !== order.id);
-      }
-    });
-
-    // Check if any previously deducted orders were deleted
-    const currentOrderIds = new Set(orders.map(o => o.id));
-    const prunedDeducted = nextDeducted.filter(id => currentOrderIds.has(id));
-    if (prunedDeducted.length !== nextDeducted.length) {
-      nextDeducted = prunedDeducted;
-      modified = true;
-    }
-
-    if (modified) {
-      setProducts(nextProducts);
-      setDeductedOrderIds(nextDeducted);
-    }
-  }, [orders]);
 
   // Actions for products addition, edits, and deletions
   const handleDatabaseError = (err: any, actionAr: string, actionEn: string) => {
@@ -1069,6 +963,28 @@ export default function App() {
     loadLogs();
   }, [language, dataSource, supabaseUrl, supabaseKey]);
 
+  // Silently query freshest orders to keep reports stats and pdf manifests 100% accurate on tab activation
+  useEffect(() => {
+    if (activeTab === 'reports' && dataSource === 'supabase') {
+      const fetchFreshestOrders = async () => {
+        try {
+          const { data, error: dbError } = await database
+            .from('orders')
+            .select('*')
+            .order('id', { ascending: false });
+
+          if (!dbError && data) {
+            const mapped = data.map(mapDatabaseRow);
+            setOrders(mapped);
+          }
+        } catch (err) {
+          console.error("Silent background refresh failed for reports tab:", err);
+        }
+      };
+      fetchFreshestOrders();
+    }
+  }, [activeTab, dataSource]);
+
   // Startup loader & matching server synchronization for products and manual-movements
   useEffect(() => {
     const syncBackendInventory = async () => {
@@ -1373,6 +1289,77 @@ export default function App() {
     // Find the edited order details
     const orderItem = orders.find(o => o.id === orderId);
     const timestamp = new Date().toISOString();
+
+    if (orderItem) {
+      const prevStatus = orderItem.status;
+      const isNextDeductible = nextStatus === 'shipped' || nextStatus === 'delivered';
+      const isPrevDeductible = prevStatus === 'shipped' || prevStatus === 'delivered';
+      
+      if (isNextDeductible !== isPrevDeductible) {
+        const qty = orderItem.quantity || 1;
+        const productName = (orderItem.product || '').trim().toLowerCase();
+        const productToUpdate = products.find(p => p.name.trim().toLowerCase() === productName);
+        
+        if (productToUpdate) {
+          let newStock = productToUpdate.stock;
+          if (isNextDeductible && !isPrevDeductible) {
+            // Deduct
+            newStock = Math.max(0, productToUpdate.stock - qty);
+            
+            // Dispatch notification alert if low stock
+            if (newStock <= productToUpdate.minStock) {
+              const notifTextAr = `⚠️ تنبيه بقرب نفاذ المخزون: المنتج "${productToUpdate.name}" المتبقي منه هو ${newStock} قطعة فقط!`;
+              const notifTextEn = `⚠️ Low Stock Alert: Product "${productToUpdate.name}" is running low. Only ${newStock} pcs left!`;
+              const lowNotif: NotificationItem = {
+                id: `notif-stock-warning-${Date.now()}-${productToUpdate.id}`,
+                textAr: notifTextAr,
+                textEn: notifTextEn,
+                timeAr: 'قبل قليل',
+                timeEn: 'Just now',
+                read: false,
+                type: 'warning'
+              };
+              setNotifications(prev => [lowNotif, ...prev]);
+            }
+            
+            setToastMessage({
+              ar: `📦 تم خصم ${qty} قطعة من المنتج "${productToUpdate.name}" من مخزونك لتغيير حالة الطلب!`,
+              en: `📦 Deducted ${qty} pcs of "${productToUpdate.name}" due to status change!`
+            });
+            setTimeout(() => setToastMessage(null), 3500);
+          } else if (!isNextDeductible && isPrevDeductible) {
+            // Refund
+            newStock = productToUpdate.stock + qty;
+            
+            setToastMessage({
+              ar: `📦 تم إرجاع ${qty} قطعة من المنتج "${productToUpdate.name}" للمخزون بسبب تغيير الحالة!`,
+              en: `📦 Refunded ${qty} pcs of "${productToUpdate.name}" due to status change!`
+            });
+            setTimeout(() => setToastMessage(null), 3500);
+          }
+          
+          const updatedProductObj = {
+            ...productToUpdate,
+            stock: newStock
+          };
+          
+          // Update local state first
+          setProducts(prev => prev.map(p => p.id === productToUpdate.id ? updatedProductObj : p));
+          
+          // If in supabase mode, persist updating to 'products' table too
+          if (dataSource === 'supabase') {
+            try {
+              await database
+                .from('products')
+                .update(mapProductToDb(updatedProductObj))
+                .eq('id', productToUpdate.id);
+            } catch (pErr) {
+              console.warn("Could not synchronize updated stock to Cloud Database:", pErr);
+            }
+          }
+        }
+      }
+    }
     
     // 1. First, persist the updated status to the live Datastore if in Cloud Database mode
     if (dataSource === 'supabase') {
@@ -1489,6 +1476,34 @@ export default function App() {
   const handleDeleteOrderConfirm = async () => {
     if (!deleteConfirmationState) return;
     const { orderId } = deleteConfirmationState;
+
+    // Explicitly refund the inventory of the deleted order if it was previously deducted
+    const orderToDelete = orders.find(o => o.id === orderId);
+    if (orderToDelete && (orderToDelete.status === 'shipped' || orderToDelete.status === 'delivered')) {
+      const qty = orderToDelete.quantity || 1;
+      const productName = (orderToDelete.product || '').trim().toLowerCase();
+      const productToUpdate = products.find(p => p.name.trim().toLowerCase() === productName);
+      if (productToUpdate) {
+        const newStock = productToUpdate.stock + qty;
+        const updatedProductObj = {
+          ...productToUpdate,
+          stock: newStock
+        };
+        // Update local state first
+        setProducts(prev => prev.map(p => p.id === productToUpdate.id ? updatedProductObj : p));
+        // If in supabase mode, persist updater to 'products' table too
+        if (dataSource === 'supabase') {
+          try {
+            await database
+              .from('products')
+              .update(mapProductToDb(updatedProductObj))
+              .eq('id', productToUpdate.id);
+          } catch (pErr) {
+            console.warn("Could not sync refunded stock to Cloud Database:", pErr);
+          }
+        }
+      }
+    }
 
     if (dataSource !== 'supabase') {
       setOrders(prev => prev.filter(o => o.id !== orderId));
@@ -1972,6 +1987,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_nam
                       onOrdersChange={setOrders}
                       parentOrders={orders}
                       products={products}
+                      appName={appName}
                     />
                   </ErrorBoundary>
                 </motion.div>
@@ -2004,6 +2020,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_nam
                       language={language} 
                       orders={orders} 
                       marketingWebhookUrl={marketingWebhookUrl}
+                      dataSource={dataSource}
                     />
                   </ErrorBoundary>
                 </motion.div>

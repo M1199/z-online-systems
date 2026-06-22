@@ -198,7 +198,7 @@ function saveManualMovements(movements: any[]) {
 }
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 
 // Export app instance so Netlify / serverless can import and run it
 export { app };
@@ -607,18 +607,21 @@ async function startServer() {
   app.post("/api/proxy", async (req, res) => {
     try {
       const { url, payload, method } = req.body;
-      if (!url) {
-        return res.status(400).json({ success: false, error: "Missing destination 'url' parameter" });
+      
+      // Hardcoded explicit webhook URL to guarantee no invalid URL occurs on server-side
+      let targetUrl = url;
+      if (!targetUrl || targetUrl === "undefined" || targetUrl === "null" || typeof targetUrl !== "string" || !targetUrl.startsWith("http")) {
+        targetUrl = "https://zonline49.app.n8n.cloud/webhook/datam";
       }
 
       const activeMethod = (method || "POST").toUpperCase();
       console.log("================== WEBHOOK PROXY SENDING START ==================");
-      console.log(`[Proxy Target URL]: ${url}`);
+      console.log(`[Proxy Target URL]: ${targetUrl}`);
       console.log(`[Proxy Method]: ${activeMethod}`);
       console.log(`[Proxy Sent Payload]:`, JSON.stringify(payload, null, 2));
       console.log("=================================================================");
 
-      let finalUrl = url;
+      let finalUrl = targetUrl;
       const requestOptions: any = {
         method: activeMethod,
         headers: {}
@@ -626,15 +629,20 @@ async function startServer() {
 
       if (activeMethod === "GET") {
         if (payload && typeof payload === "object") {
-          const parsedUrl = new URL(url);
-          Object.keys(payload).forEach(key => {
-            const val = payload[key];
-            parsedUrl.searchParams.append(
-              key, 
-              typeof val === "object" ? JSON.stringify(val) : String(val)
-            );
-          });
-          finalUrl = parsedUrl.toString();
+          try {
+            const parsedUrl = new URL(targetUrl);
+            Object.keys(payload).forEach(key => {
+              const val = payload[key];
+              parsedUrl.searchParams.append(
+                key, 
+                typeof val === "object" ? JSON.stringify(val) : String(val)
+              );
+            });
+            finalUrl = parsedUrl.toString();
+          } catch (urlErr) {
+            console.error("[Proxy targetUrl parse error fallback to hardcoded URL]:", urlErr);
+            finalUrl = "https://zonline49.app.n8n.cloud/webhook/datam";
+          }
         }
       } else {
         requestOptions.headers["Content-Type"] = "application/json";

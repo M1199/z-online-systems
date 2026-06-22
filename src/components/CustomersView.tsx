@@ -1,18 +1,22 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { dbClient as database } from '../dbClient';
 import { Order, OrderStatus } from '../types';
 import { 
   Users, Search, Filter, Download, FileText, Phone, MapPin, 
   Sparkles, Coins, ShoppingBag, SlidersHorizontal, UserCheck, 
   Smile, AlertCircle, X, ChevronRight, Check, Send, Sparkle, Activity,
-  ChevronLeft, ChevronsLeft, ChevronsRight, Zap
+  ChevronLeft, ChevronsLeft, ChevronsRight, Zap, Receipt,
+  Plus, Trash2, Edit, MessageSquare, Clock, MessageCircle, Compass, RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ShippingInvoiceModal from './ShippingInvoiceModal';
+import PrintOrdersReportModal from './PrintOrdersReportModal';
 
 interface CustomersViewProps {
   language: 'ar' | 'en';
   orders: Order[];
   marketingWebhookUrl?: string;
+  dataSource?: 'local' | 'sheets' | 'supabase';
 }
 
 export interface CustomerProfile {
@@ -98,7 +102,93 @@ export const parseSafeDate = (dateStr: any): Date | null => {
   return null;
 };
 
-const CustomersView = React.memo(function CustomersView({ language, orders, marketingWebhookUrl }: CustomersViewProps) {
+export const getProvinceOnly = (province: string): string => {
+  if (!province) return '';
+  const govMap = [
+    { key: 'القاهرة', display: 'القاهرة' },
+    { key: 'cairo', display: 'القاهرة' },
+    { key: 'الجيزة', display: 'الجيزة' },
+    { key: 'giza', display: 'الجيزة' },
+    { key: 'الإسكندرية', display: 'الإسكندرية' },
+    { key: 'الاسكندرية', display: 'الإسكندرية' },
+    { key: 'alexandria', display: 'الإسكندرية' },
+    { key: 'alex', display: 'الإسكندرية' },
+    { key: 'القليوبية', display: 'القليوبية' },
+    { key: 'qalyubia', display: 'القليوبية' },
+    { key: 'المنوفية', display: 'المنوفية' },
+    { key: 'menofia', display: 'المنوفية' },
+    { key: 'monufia', display: 'المنوفية' },
+    { key: 'الشرقية', display: 'الشرقية' },
+    { key: 'sharqia', display: 'الشرقية' },
+    { key: 'الدقهلية', display: 'الدقهلية' },
+    { key: 'dakahlia', display: 'الدقهلية' },
+    { key: 'الغربية', display: 'الغربية' },
+    { key: 'gharbia', display: 'الغربية' },
+    { key: 'البحيرة', display: 'البحيرة' },
+    { key: 'beheira', display: 'البحيرة' },
+    { key: 'دمياط', display: 'دمياط' },
+    { key: 'damietta', display: 'دمياط' },
+    { key: 'بورسعيد', display: 'بورسعيد' },
+    { key: 'port said', display: 'بورسعيد' },
+    { key: 'الإسماعيلية', display: 'الإسماعيلية' },
+    { key: 'الاسماعيلية', display: 'الإسماعيلية' },
+    { key: 'ismailia', display: 'الإسماعيلية' },
+    { key: 'السويس', display: 'السويس' },
+    { key: 'suez', display: 'السويس' },
+    { key: 'كفر الشيخ', display: 'كفر الشيخ' },
+    { key: 'kafr', display: 'كفر الشيخ' },
+    { key: 'الفيوم', display: 'الفيوم' },
+    { key: 'fayoum', display: 'الفيوم' },
+    { key: 'بني سويف', display: 'بني سويف' },
+    { key: 'بنى سويف', display: 'بني سويف' },
+    { key: 'beni suef', display: 'بني سويف' },
+    { key: 'المنيا', display: 'المنيا' },
+    { key: 'minya', display: 'المنيا' },
+    { key: 'أسيوط', display: 'أسيوط' },
+    { key: 'اسيوط', display: 'أسيوط' },
+    { key: 'asyut', display: 'أسيوط' },
+    { key: 'سوهاج', display: 'سوهاج' },
+    { key: 'sohag', display: 'سوهاج' },
+    { key: 'قنا', display: 'قنا' },
+    { key: 'qena', display: 'قنا' },
+    { key: 'الأقصر', display: 'الأقصر' },
+    { key: 'الاقصر', display: 'الأقصر' },
+    { key: 'luxor', display: 'الأقصر' },
+    { key: 'أسوان', display: 'أسوان' },
+    { key: 'اسوان', display: 'أسوان' },
+    { key: 'aswan', display: 'أسوان' },
+    { key: 'البحر الأحمر', display: 'البحر الأحمر' },
+    { key: 'البحر الاحمر', display: 'البحر الأحمر' },
+    { key: 'red sea', display: 'البحر الأحمر' },
+    { key: 'الوادي الجديد', display: 'الوادي الجديد' },
+    { key: 'الوادى الجديد', display: 'الوادي الجديد' },
+    { key: 'new valley', display: 'الوادي الجديد' },
+    { key: 'مطروح', display: 'مطروح' },
+    { key: 'matrouh', display: 'مطروح' },
+    { key: 'شمال سيناء', display: 'شمال سيناء' },
+    { key: 'north sinai', display: 'شمال سيناء' },
+    { key: 'جنوب سيناء', display: 'جنوب سيناء' },
+    { key: 'south sinai', display: 'جنوب سيناء' }
+  ];
+
+  const trimmed = province.trim();
+  const lower = trimmed.toLowerCase();
+  
+  for (const gov of govMap) {
+    if (lower.includes(gov.key)) {
+      return gov.display;
+    }
+  }
+
+  const parts = trimmed.split(/[\s,،-]+/);
+  if (parts.length > 0 && parts[0].length >= 3) {
+    return parts[0];
+  }
+  
+  return trimmed;
+};
+
+const CustomersView = React.memo(function CustomersView({ language, orders, marketingWebhookUrl, dataSource = 'local' }: CustomersViewProps) {
   const isRTL = language === 'ar';
   
   // Custom Filter States
@@ -133,10 +223,16 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
 
   // Print PDF Preview Modal layout
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+  const [isPrintOrdersReportOpen, setIsPrintOrdersReportOpen] = useState(false);
 
   // Multi-select for sending dynamic SMS / WhatsApp campaign
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
   const [campaignMessage, setCampaignMessage] = useState('');
+
+  // Customer Profile History details modal
+  const [selectedCustomerProfile, setSelectedCustomerProfile] = useState<any | null>(null);
+  const [isCustomerProfileModalOpen, setIsCustomerProfileModalOpen] = useState(false);
+  const [customerOrderSearch, setCustomerOrderSearch] = useState('');
 
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
@@ -161,6 +257,431 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
     status: number;
     message: string;
   } | null>(null);
+
+  // --- POTENTIAL CUSTOMERS (LEADS) SYSTEM ---
+  const [segmentMode, setSegmentMode] = useState<'purchased' | 'conversational'>('purchased');
+  
+  // Custom Filter & Selections for Leads
+  const [leadSourceFilter, setLeadSourceFilter] = useState<string>('all');
+  const [leadStatusFilter, setLeadStatusFilter] = useState<string>('all');
+  const [leadOrderFilter, setLeadOrderFilter] = useState<string>('all');
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  
+  // Lead Form & Modals States
+  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const [editingLead, setEditingLead] = useState<any | null>(null);
+  const [leadName, setLeadName] = useState('');
+  const [leadPhone, setLeadPhone] = useState('');
+  const [leadSource, setLeadSource] = useState<'WhatsApp' | 'Messenger' | 'Instagram' | 'TikTok' | 'Other'>('WhatsApp');
+  const [leadNotes, setLeadNotes] = useState('');
+  const [leadStatus, setLeadStatus] = useState<'contacted' | 'interested' | 'not_interested' | 'followed_up'>('contacted');
+  const [leadInterestedProduct, setLeadInterestedProduct] = useState('');
+
+  // Default initial leads list
+  const DEFAULT_POTENTIAL_CUSTOMERS = useMemo(() => [
+    {
+      id: 'lead-1',
+      name: 'منى أحمد',
+      phone: '+201023456789',
+      sourceChannel: 'WhatsApp' as const,
+      notes: 'تسأل عن سعر القلم الذكي وتكلفة الشحن للإسكندرية، أخبرتها بخصم 10% قيد الانتظار',
+      createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      status: 'interested' as const,
+      interestedProduct: 'قلم ذكي للشاشات بلوتوث'
+    },
+    {
+      id: 'lead-2',
+      name: 'أحمد محمود العشري',
+      phone: '+201198765432',
+      sourceChannel: 'Messenger' as const,
+      notes: 'يريد شراء حقيبة السفر المقاومة للماء عند نزول مرتبه في نهاية الشهر (25 يونيو)',
+      createdAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      status: 'followed_up' as const,
+      interestedProduct: 'حقيبة سفر مقاومة للماء'
+    },
+    {
+      id: 'lead-3',
+      name: 'سارة خالد المنصوري',
+      phone: '+201276543210',
+      sourceChannel: 'Instagram' as const,
+      notes: 'استفسرت عن مدى الرؤية الليلية لكاميرا المراقبة، مترددة بسبب السعر وبحاجة لمتابعة بخصم إضافي',
+      createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      status: 'contacted' as const,
+      interestedProduct: 'كاميرا مراقبة ذكية لاسلكية'
+    },
+    {
+      id: 'lead-4',
+      name: 'يوسف سليم الجيار',
+      phone: '+201551234567',
+      sourceChannel: 'TikTok' as const,
+      notes: 'علق على فيديو ماكينة قهوة إسبريسو ويريد تفاصيل الشراء، تم إرسال رسالة ترحيبية ولم يرد بعد',
+      createdAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      status: 'not_interested' as const,
+      interestedProduct: 'ماكينة قهوة إسبريسو محمولة'
+    }
+  ], []);
+
+  // Potential Customers List state
+  const [potentialCustomers, setPotentialCustomers] = useState<any[]>(() => {
+    try {
+      const saved = localStorage.getItem('localPotentialCustomers');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.error("Failed loading local potential/conversational customers:", e);
+    }
+    return DEFAULT_POTENTIAL_CUSTOMERS;
+  });
+
+  const [isLoadingLeads, setIsLoadingLeads] = useState(false);
+  const [leadsError, setLeadsError] = useState<string | null>(null);
+  const [copiedLeadsSql, setCopiedLeadsSql] = useState(false);
+
+  const mapLeadRow = (row: any) => ({
+    id: row.id ? String(row.id) : `lead-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: row.name || 'عميل محتمل',
+    phone: row.phone || 'غير متوفر',
+    sourceChannel: (row.source_channel || row.sourceChannel || 'Other') as 'WhatsApp' | 'Messenger' | 'Instagram' | 'TikTok' | 'Other',
+    notes: row.notes || '',
+    createdAt: row.created_at || row.createdAt || new Date().toISOString().split('T')[0],
+    status: (row.status || 'contacted') as 'contacted' | 'interested' | 'not_interested' | 'followed_up',
+    interestedProduct: row.interested_product || row.interestedProduct || ''
+  });
+
+  const mapLeadToDb = (lead: any) => ({
+    id: lead.id,
+    name: lead.name,
+    phone: lead.phone,
+    source_channel: lead.sourceChannel,
+    notes: lead.notes,
+    created_at: lead.createdAt || new Date().toISOString().split('T')[0],
+    status: lead.status,
+    interested_product: lead.interestedProduct
+  });
+
+  const fetchLeadsFromSupabase = async () => {
+    setIsLoadingLeads(true);
+    setLeadsError(null);
+    try {
+      const { data, error } = await database
+        .from('potential_customers')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (error) {
+        if (error.code === 'PGRST116' || error.message?.includes('not found') || error.message?.includes('does not exist')) {
+          setLeadsError('table_not_found');
+        } else {
+          setLeadsError(error.message);
+        }
+      } else if (data) {
+        if (data.length === 0) {
+          // Auto-seed Supabase database table with default conversational leads
+          const seeded = DEFAULT_POTENTIAL_CUSTOMERS.map(lead => ({
+            name: lead.name,
+            phone: lead.phone,
+            source_channel: lead.sourceChannel,
+            notes: lead.notes,
+            created_at: lead.createdAt || new Date().toISOString().split('T')[0],
+            status: lead.status,
+            interested_product: lead.interestedProduct
+          }));
+          const { error: insertError } = await database
+            .from('potential_customers')
+            .insert(seeded);
+          
+          if (!insertError) {
+            const { data: refetchedData } = await database
+              .from('potential_customers')
+              .select('*')
+              .order('id', { ascending: false });
+            if (refetchedData) {
+              setPotentialCustomers(refetchedData.map(mapLeadRow));
+              return;
+            }
+          }
+        }
+        setPotentialCustomers(data.map(mapLeadRow));
+      }
+    } catch (err: any) {
+      console.error('Error fetching leads:', err);
+      setLeadsError(err.message || 'Error occurred');
+    } finally {
+      setIsLoadingLeads(false);
+    }
+  };
+
+  useEffect(() => {
+    if (dataSource === 'supabase') {
+      fetchLeadsFromSupabase();
+    } else {
+      // Load local fallback
+      setLeadsError(null);
+      try {
+        const saved = localStorage.getItem('localPotentialCustomers');
+        if (saved) {
+          setPotentialCustomers(JSON.parse(saved));
+        } else {
+          setPotentialCustomers(DEFAULT_POTENTIAL_CUSTOMERS);
+        }
+      } catch (e) {
+        console.error("Failed loading local potential/conversational customers:", e);
+      }
+    }
+  }, [dataSource]);
+
+  // Backup persist local potential customers when not using Supabase
+  useEffect(() => {
+    if (dataSource !== 'supabase') {
+      localStorage.setItem('localPotentialCustomers', JSON.stringify(potentialCustomers));
+    }
+  }, [potentialCustomers, dataSource]);
+
+  // Copy SQL script for creating potential_customers table helper
+  const handleCopyLeadsSql = () => {
+    const sql = `-- ملاحظة: لتغيير نوع حقل المعرّف (ID) ليصبح تلقائياً، يجب حذف الجدول القديم أولاً إن وجد:
+DROP TABLE IF EXISTS potential_customers CASCADE;
+
+-- 1. إنشاء جدول العملاء المحتملين (Leads Table) مع توليد الرقم التلقائي (ID) لسلسلة سوبا بيس
+CREATE TABLE potential_customers (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  phone VARCHAR(100) NOT NULL,
+  source_channel VARCHAR(100) DEFAULT 'Other',
+  notes TEXT,
+  status VARCHAR(100) DEFAULT 'contacted',
+  interested_product VARCHAR(255),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- 2. إيقاف جدار الأمان (RLS) للسماح بالكتابة والقراءة المباشرة من التطبيق دون تعقيدات
+ALTER TABLE potential_customers DISABLE ROW LEVEL SECURITY;
+
+-- 3. إضافة البث المباشر (تلقائي بالتطبيق) لتزامن فوري متقاطع
+-- ALTER publication supabase_realtime ADD TABLE potential_customers;`;
+    navigator.clipboard.writeText(sql);
+    setCopiedLeadsSql(true);
+    setTimeout(() => setCopiedLeadsSql(false), 2000);
+  };
+
+  // Lead CRUD handlers
+  const handleOpenLeadForm = (lead?: any) => {
+    if (lead) {
+      setEditingLead(lead);
+      setLeadName(lead.name || '');
+      setLeadPhone(lead.phone || '');
+      setLeadSource(lead.sourceChannel || 'WhatsApp');
+      setLeadNotes(lead.notes || '');
+      setLeadStatus(lead.status || 'contacted');
+      setLeadInterestedProduct(lead.interestedProduct || '');
+    } else {
+      setEditingLead(null);
+      setLeadName('');
+      setLeadPhone('');
+      setLeadSource('WhatsApp');
+      setLeadNotes('');
+      setLeadStatus('contacted');
+      setLeadInterestedProduct('');
+    }
+    setIsLeadModalOpen(true);
+  };
+
+  const handleSaveLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!leadName?.trim() || !leadPhone?.trim()) {
+      alert(isRTL ? "يرجى كتابة الاسم ورقم الهاتف !" : "Please enter both name and phone!");
+      return;
+    }
+
+    const leadData = {
+      id: editingLead ? editingLead.id : `lead-${Date.now()}`,
+      name: leadName.trim(),
+      phone: leadPhone.trim(),
+      sourceChannel: leadSource,
+      notes: leadNotes.trim(),
+      createdAt: editingLead ? editingLead.createdAt : new Date().toISOString().split('T')[0],
+      status: leadStatus,
+      interestedProduct: leadInterestedProduct.trim() || undefined,
+    };
+
+    if (dataSource === 'supabase') {
+      try {
+        if (editingLead) {
+          // Update existing row
+          const dbRow = {
+            name: leadName.trim(),
+            phone: leadPhone.trim(),
+            source_channel: leadSource,
+            notes: leadNotes.trim(),
+            created_at: editingLead.createdAt || new Date().toISOString().split('T')[0],
+            status: leadStatus,
+            interested_product: leadInterestedProduct.trim() || null
+          };
+
+          const targetId = isNaN(Number(editingLead.id)) ? editingLead.id : Number(editingLead.id);
+          const { error } = await database
+            .from('potential_customers')
+            .update(dbRow)
+            .eq('id', targetId);
+
+          if (error) {
+            alert((isRTL ? "حدث خطأ أثناء التحديث في قاعدة البيانات: " : "Error updating Supabase DB: ") + error.message);
+            return;
+          }
+        } else {
+          // Insert a new row (Do NOT send 'id' field to let BIGSERIAL sequence work)
+          const dbRow = {
+            name: leadName.trim(),
+            phone: leadPhone.trim(),
+            source_channel: leadSource,
+            notes: leadNotes.trim(),
+            status: leadStatus,
+            interested_product: leadInterestedProduct.trim() || null
+          };
+
+          const { error } = await database
+            .from('potential_customers')
+            .insert([dbRow]);
+
+          if (error) {
+            alert((isRTL ? "حدث خطأ أثناء إدراج العميل بقاعدة البيانات: " : "Error inserting to Supabase DB: ") + error.message);
+            return;
+          }
+        }
+
+        await fetchLeadsFromSupabase();
+      } catch (err: any) {
+        console.error("Error saving lead:", err);
+        alert(err.message || "Database connection error");
+        return;
+      }
+    } else {
+      if (editingLead) {
+        setPotentialCustomers(prev =>
+          prev.map(item => (item.id === editingLead.id ? leadData : item))
+        );
+      } else {
+        setPotentialCustomers(prev => [leadData, ...prev]);
+      }
+    }
+    setIsLeadModalOpen(false);
+  };
+
+  const handleDeleteLead = async (id: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (window.confirm(isRTL ? "هل أنت متأكد من حذف هذا العميل المتفاعل؟" : "Are you sure you want to delete this lead?")) {
+      if (dataSource === 'supabase') {
+        try {
+          const targetId = isNaN(Number(id)) ? id : Number(id);
+          const { error } = await database
+            .from('potential_customers')
+            .delete()
+            .eq('id', targetId);
+
+          if (error) {
+            alert((isRTL ? "عذراً تعذر الحذف من سوبا بيس: " : "Failed to delete from Supabase: ") + error.message);
+            return;
+          }
+          await fetchLeadsFromSupabase();
+        } catch (err: any) {
+          console.error("Error deleting lead:", err);
+          alert(err.message || "Database error");
+          return;
+        }
+      } else {
+        setPotentialCustomers(prev => prev.filter(item => item.id !== id));
+      }
+      setSelectedLeadIds(prev => prev.filter(leadId => leadId !== id));
+    }
+  };
+
+  // Conversational Leads statistics calculator
+  const leadStats = useMemo(() => {
+    const totalLeads = potentialCustomers.length;
+    if (totalLeads === 0) return { interestedCount: 0, hoverRate: 0, topChannel: '-' };
+    const interestedCount = potentialCustomers.filter(c => c.status === 'interested' || c.status === 'followed_up').length;
+    const hoverRate = Math.round((interestedCount / totalLeads) * 100);
+    
+    // Find top channel
+    const channelCounts: Record<string, number> = {};
+    potentialCustomers.forEach(c => {
+      channelCounts[c.sourceChannel] = (channelCounts[c.sourceChannel] || 0) + 1;
+    });
+    let topChannel = '-';
+    let maxCount = 0;
+    Object.entries(channelCounts).forEach(([channel, count]) => {
+      if (count > maxCount) {
+        maxCount = count;
+        topChannel = channel;
+      }
+    });
+
+    // Handle names translation
+    const channelNamesAr: Record<string, string> = {
+      WhatsApp: 'واتساب WhatsApp',
+      Messenger: 'فيسبوك Messenger',
+      Instagram: 'إنستجرام Instagram',
+      TikTok: 'تيك توك TikTok',
+      Other: 'أخرى Other'
+    };
+    const translatedChannel = isRTL ? (channelNamesAr[topChannel] || topChannel) : topChannel;
+
+    return { interestedCount, hoverRate, topChannel: translatedChannel };
+  }, [potentialCustomers, isRTL]);
+
+  // Lead target segment filters compiler
+  const filteredLeads = useMemo(() => {
+    let result = potentialCustomers;
+
+    if (search) {
+      const q = normalizeArabic(search);
+      result = result.filter(lead => 
+        normalizeArabic(lead.name || '').includes(q) || 
+        normalizeArabic(lead.phone || '').includes(q) || 
+        normalizeArabic(lead.notes || '').includes(q) ||
+        normalizeArabic(lead.interestedProduct || '').includes(q)
+      );
+    }
+
+    if (leadSourceFilter !== 'all') {
+      result = result.filter(lead => lead.sourceChannel === leadSourceFilter);
+    }
+
+    if (leadStatusFilter !== 'all') {
+      result = result.filter(lead => lead.status === leadStatusFilter);
+    }
+
+    if (leadOrderFilter !== 'all') {
+      const cleanPhone = (p: string) => {
+        if (!p) return '';
+        let digits = p.replace(/\D/g, '');
+        if (digits.startsWith('20') && digits.length > 10) {
+          digits = digits.slice(2);
+        }
+        if (digits.startsWith('0')) {
+          digits = digits.slice(1);
+        }
+        return digits;
+      };
+
+      const cleanOrderedPhones = new Set(
+        orders.map(order => cleanPhone(order.phone)).filter(Boolean)
+      );
+
+      if (leadOrderFilter === 'no_orders') {
+        result = result.filter(lead => {
+          const cleaned = cleanPhone(lead.phone);
+          return !cleanOrderedPhones.has(cleaned);
+        });
+      } else if (leadOrderFilter === 'has_orders') {
+        result = result.filter(lead => {
+          const cleaned = cleanPhone(lead.phone);
+          return cleanOrderedPhones.has(cleaned);
+        });
+      }
+    }
+
+    return result;
+  }, [potentialCustomers, search, leadSourceFilter, leadStatusFilter, leadOrderFilter, orders]);
 
   // Dynamic derivation of Customer Profiles from the entire orders history received as props
   const customerProfiles = useMemo(() => {
@@ -220,7 +741,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
           id: key,
           name: order.customerName,
           phone: order.phone,
-          province: order.province,
+          province: getProvinceOnly(order.province),
           totalOrders: 0,
           totalSpent: 0,
           favoriteProduct: order.product,
@@ -245,7 +766,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
       if (orderDateObj && (!lastOrderDateObj || orderDateObj > lastOrderDateObj)) {
         profile.lastOrderDate = order.date;
         profile.lastOrderRawDate = order.rawDate || order.date;
-        profile.province = order.province; // update to latest known province
+        profile.province = getProvinceOnly(order.province); // update to latest known province
         if (order.phone && !isPlaceholderPhone) {
           profile.phone = order.phone;
         }
@@ -314,7 +835,10 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
   const uniqueProvinces = useMemo(() => {
     const provinces = new Set<string>();
     orders.forEach(o => {
-      if (o.province) provinces.add(o.province.trim());
+      if (o.province) {
+        const cleaned = getProvinceOnly(o.province);
+        if (cleaned) provinces.add(cleaned);
+      }
     });
     return Array.from(provinces);
   }, [orders]);
@@ -491,6 +1015,19 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
       return 0;
     });
   }, [customerProfiles, search, minSpent, maxSpent, minOrders, maxOrders, marketingTagFilter, activeAudience, sortOption, isRTL, selectedProvince, statusFilter, selectedProduct, selectedSource, datePreset, startDate, endDate]);
+
+  // Dynamically compute the corresponding orders list of all filtered customers for the PDF report export
+  const filteredCustomerOrders = useMemo(() => {
+    const ordersMapByOrderId = new Map<string, Order>();
+    filteredCustomers.forEach(customer => {
+      if (Array.isArray(customer.ordersList)) {
+        customer.ordersList.forEach((order: Order) => {
+          ordersMapByOrderId.set(order.id, order);
+        });
+      }
+    });
+    return Array.from(ordersMapByOrderId.values());
+  }, [filteredCustomers]);
 
   // Paginated calculations
   const effectiveItemsPerPage = itemsPerPage === 999999 ? Math.max(1, filteredCustomers.length) : itemsPerPage;
@@ -839,9 +1376,14 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
 
     const activeRecipients = isExternalCampaignMode
       ? []
-      : (selectedCustomerIds.length > 0 
-          ? filteredCustomers.filter(c => selectedCustomerIds.includes(c.id))
-          : filteredCustomers);
+      : (segmentMode === 'conversational'
+          ? (selectedLeadIds.length > 0
+              ? filteredLeads.filter(c => selectedLeadIds.includes(c.id))
+              : filteredLeads)
+          : (selectedCustomerIds.length > 0 
+              ? filteredCustomers.filter(c => selectedCustomerIds.includes(c.id))
+              : filteredCustomers)
+        );
 
     const isTargetEmpty = isExternalCampaignMode 
       ? externalCustomers.length === 0 
@@ -884,19 +1426,20 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
               bypass_whatsapp: true
             };
           })
-        : activeRecipients.map(c => {
+        : activeRecipients.map((c: any) => {
             const clean = formatToWhatsAppPhone(c.phone);
+            const isLead = segmentMode === 'conversational';
             return {
               id: c.id,
               name: c.name,
               phone: clean || c.phone, // Send formatted number to prevent API rejections
               raw_phone: c.phone,
-              province: c.province,
-              totalOrders: c.totalOrders,
-              totalSpent: c.totalSpent,
-              favoriteProduct: c.favoriteProduct,
-              lastOrderDate: c.lastOrderDate,
-              marketingTag: c.marketingTag,
+              province: isLead ? (isRTL ? 'عميل محتمل' : 'Lead') : c.province,
+              totalOrders: isLead ? 0 : c.totalOrders,
+              totalSpent: isLead ? 0 : c.totalSpent,
+              favoriteProduct: isLead ? (c.interestedProduct || '') : c.favoriteProduct,
+              lastOrderDate: isLead ? c.createdAt : c.lastOrderDate,
+              marketingTag: isLead ? 'Lead' : c.marketingTag,
               // Set explicit pass-through keys so custom n8n filters don't drop these numbers
               has_whatsapp: true,
               whatsapp_active: true,
@@ -1233,8 +1776,56 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
 
   return (
     <div className="space-y-6">
-      {/* Dynamic Dashboard KPI Cards for selected marketing target */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+      {/* Segment Mode Switcher Header */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 p-2 bg-slate-50 dark:bg-zinc-900/60 border border-indigo-50/50 dark:border-zinc-805 rounded-3xl backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-2 p-1">
+          <button
+            onClick={() => setSegmentMode('purchased')}
+            className={`flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-sans text-xs font-bold transition-all duration-300 border cursor-pointer select-none shadow-sm
+              ${segmentMode === 'purchased'
+                ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white border-transparent shadow shadow-indigo-600/10'
+                : 'bg-white dark:bg-zinc-900 border-gray-200/50 dark:border-zinc-800 text-gray-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-805'
+              }`}
+          >
+            <UserCheck className="h-4 w-4" />
+            <span>{isRTL ? "عملاء مسجلين بطلبات" : "Customers with Orders"}</span>
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] bg-indigo-50/20 text-white font-extrabold">
+              {customerProfiles.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setSegmentMode('conversational')}
+            className={`flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-sans text-xs font-bold transition-all duration-300 border cursor-pointer select-none shadow-sm
+              ${segmentMode === 'conversational'
+                ? 'bg-gradient-to-r from-emerald-600 to-emerald-700 text-white border-transparent shadow shadow-emerald-600/10'
+                : 'bg-white dark:bg-zinc-900 border-gray-200/50 dark:border-zinc-800 text-gray-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-805'
+              }`}
+          >
+            <MessageSquare className="h-4 w-4" />
+            <span>{isRTL ? "عملاء محادثات (بدون أوردر)" : "Inquirers / Leads (No Orders)"}</span>
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] bg-emerald-50/10 text-white font-extrabold">
+              {potentialCustomers.length}
+            </span>
+          </button>
+        </div>
+
+        {segmentMode === 'conversational' && (
+          <button
+            id="add-lead-top-btn"
+            onClick={() => handleOpenLeadForm()}
+            className="flex items-center justify-center gap-1.5 px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-sans text-xs font-bold cursor-pointer transition-all self-stretch sm:self-auto shadow-md shadow-emerald-500/15 text-center active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{isRTL ? "إضافة عميل محادثة جديد" : "Add Conversational Lead"}</span>
+          </button>
+        )}
+      </div>
+
+      {segmentMode === 'purchased' ? (
+        <>
+          {/* Dynamic Dashboard KPI Cards for selected marketing target */}
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
         {/* Metric 1 */}
         <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-blue-300 dark:border-zinc-800 bg-blue-100/60 shadow-sm relative overflow-hidden">
           <div className="flex items-center gap-3">
@@ -1518,7 +2109,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-end gap-3 pb-0.5">
+          <div className="flex items-end gap-3 pb-0.5 flex-wrap md:flex-nowrap">
             <button
               onClick={handleExportCSV}
               disabled={filteredCustomers.length === 0}
@@ -1533,9 +2124,21 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
               onClick={() => setIsPreviewModalOpen(true)}
               disabled={filteredCustomers.length === 0}
               className="flex-1 flex items-center justify-center gap-2 rounded-2xl border border-indigo-100 bg-white hover:bg-indigo-50/40 px-3 py-3.5 font-sans text-xs font-bold text-gray-700 transition-all duration-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-gray-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95 animate-pulse"
+              title={isRTL ? "معاينة وطباعة تقرير العملاء المختارين كملف PDF" : "Preview and print selected customer list report"}
             >
               <FileText className="h-4 w-4 text-emerald-500" />
-              <span>{isRTL ? 'معاينة وطباعة' : 'Preview & Print'}</span>
+              <span>{isRTL ? 'معاينة العملاء' : 'Preview Clients'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPrintOrdersReportOpen(true)}
+              disabled={filteredCustomerOrders.length === 0}
+              className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 px-3 py-3.5 font-sans text-xs font-bold text-white shadow-md shadow-indigo-600/15 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-95 transition-all duration-300"
+              title={isRTL ? "تصدير بوالص شحن كشف الطلبات الحالية كملف PDF" : "Export current orders invoices to PDF file"}
+            >
+              <Receipt className="h-4 w-4" />
+              <span>{isRTL ? 'تصدير الطلبات (PDF)' : 'Export Orders (PDF)'}</span>
             </button>
           </div>
         </div>
@@ -1852,14 +2455,22 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                     return (
                       <tr
                         key={customer.id}
-                        className="hover:bg-gray-50/[0.4] dark:hover:bg-zinc-900/30 transition-colors duration-150 group border-b border-gray-100 dark:border-zinc-800/40"
+                        onClick={() => {
+                          setSelectedCustomerProfile(customer);
+                          setIsCustomerProfileModalOpen(true);
+                          setCustomerOrderSearch('');
+                        }}
+                        className="hover:bg-gray-150/[0.45] dark:hover:bg-zinc-800/20 &:[transition]:all transition-colors duration-150 group border-b border-gray-100 dark:border-zinc-800/40 cursor-pointer shadow-2xs hover:shadow-xs active:scale-[0.99]"
                       >
                         {/* Customer check toggle */}
                         <td className="px-5 py-4.5 text-center">
                           <div className="flex justify-center">
                             <button
                               type="button"
-                              onClick={() => toggleSelectCustomer(customer.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSelectCustomer(customer.id);
+                              }}
                               className={`flex h-5 w-5 items-center justify-center rounded-md border transition-all duration-150 cursor-pointer ${
                                 selectedCustomerIds.includes(customer.id)
                                   ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm shadow-emerald-500/20'
@@ -1874,10 +2485,10 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                         {/* Complete name card */}
                         <td className="px-5 py-4.5">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-50/70 to-indigo-100/50 dark:from-indigo-950/30 dark:to-indigo-900/20 text-indigo-600 dark:text-indigo-400 font-sans text-xs font-bold">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-50/70 to-indigo-100/50 dark:from-indigo-950/30 dark:to-indigo-900/20 text-indigo-600 dark:text-indigo-400 font-sans text-xs font-bold ring-1 ring-indigo-100 dark:ring-indigo-900/30">
                               {customer.name.charAt(0)}
                             </div>
-                            <span className="font-sans text-xs font-bold text-gray-900 dark:text-white capitalize">
+                            <span className="font-sans text-xs font-bold text-gray-900 dark:text-white capitalize group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
                               {customer.name}
                             </span>
                           </div>
@@ -1891,7 +2502,8 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                               href={`https://wa.me/${customer.phone.replace(/[^0-9]/g, '')}`} 
                               target="_blank" 
                               rel="noopener noreferrer"
-                              className="hover:text-indigo-600 hover:underline cursor-pointer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="hover:text-indigo-650 hover:underline cursor-pointer font-bold text-slate-800 dark:text-zinc-300"
                             >
                               {customer.phone}
                             </a>
@@ -1979,7 +2591,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                 </span>
               )}
 
-              <div className="flex items-center gap-1.5 border-l pl-4 border-indigo-150/40 dark:border-zinc-800 rtl:border-l-0 rtl:pl-0 rtl:border-r rtl:pr-4">
+              <div className="flex items-center gap-1.5 border-l pl-4 border-indigo-150/40 dark:border-zinc-800/50 rtl:border-l-0 rtl:pl-0 rtl:border-r rtl:pr-4">
                 <span>{isRTL ? "عدد النتائج للصفحة:" : "Show per page:"}</span>
                 <select
                   value={itemsPerPage}
@@ -1988,7 +2600,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                     setItemsPerPage(val);
                     setCurrentPage(1);
                   }}
-                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs text-gray-700 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs text-gray-700 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-350"
                 >
                   <option value={10}>10</option>
                   <option value={25}>25</option>
@@ -2019,7 +2631,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                   type="button"
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                   disabled={safeCurrentPage === 1}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-500 dark:text-zinc-400 hover:bg-indigo-50/50 dark:hover:bg-zinc-805 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer hover:border-indigo-200"
                   title={isRTL ? "الصفحة السابقة" : "Previous Page"}
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -2064,7 +2676,7 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
                         className={`inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer border
                           ${isCurrent 
                             ? 'bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white border-transparent shadow-xs font-bold font-sans' 
-                            : 'border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-300 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 hover:border-indigo-200'
+                            : 'border-indigo-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-600 dark:text-zinc-350 hover:bg-indigo-50/50 dark:hover:bg-zinc-800 hover:border-indigo-200'
                           }`}
                       >
                         {page}
@@ -2099,6 +2711,383 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
           </div>
         )}
       </div>
+    </>) : (
+      <div id="conversational-leads-segment" className="space-y-6 animate-fadeIn">
+        {/* Conversational Stats Cards */}
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+          {/* Stat 1 */}
+          <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-emerald-300 dark:border-zinc-800 bg-emerald-100/40 shadow-sm relative overflow-hidden">
+            <div className="flex items-center gap-3 text-start">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
+                <MessageCircle className="h-5.5 w-5.5" />
+              </div>
+              <div>
+                <span className="font-sans text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase tracking-wider block">
+                  {isRTL ? "إجمالي محادثات المستهدفين" : "Total Conversational Leads"}
+                </span>
+                <h3 className="font-sans text-2xl font-black text-gray-955 dark:text-white mt-0.5">
+                  {potentialCustomers.length} <span className="text-xs font-normal text-gray-550">{isRTL ? "عميل محتمل" : "leads"}</span>
+                </h3>
+              </div>
+            </div>
+            <div className="absolute top-1/2 -right-6 h-12 w-12 rounded-full bg-emerald-500/5 blur-xl" />
+          </div>
+
+          {/* Stat 2 */}
+          <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-teal-300 dark:border-zinc-800 bg-teal-100/40 shadow-sm relative overflow-hidden">
+            <div className="flex items-center gap-3 text-start">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-100 dark:bg-teal-950/60 text-teal-600 dark:text-teal-450">
+                <UserCheck className="h-5.5 w-5.5" />
+              </div>
+              <div>
+                <span className="font-sans text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase tracking-wider block">
+                  {isRTL ? "المهتمين وقيد المتابعة" : "Highly Interested & Follow-ups"}
+                </span>
+                <h3 className="font-sans text-2xl font-black text-gray-955 dark:text-white mt-0.5">
+                  {leadStats.interestedCount} <span className="text-xs font-normal text-gray-550">{isRTL ? `عميل (${leadStats.hoverRate}%)` : `leads (${leadStats.hoverRate}%)`}</span>
+                </h3>
+              </div>
+            </div>
+            <div className="absolute top-1/2 -right-6 h-12 w-12 rounded-full bg-teal-500/5 blur-xl" />
+          </div>
+
+          {/* Stat 3 */}
+          <div className="backdrop-blur-md rounded-3xl p-5 dark:bg-zinc-950/80 border border-blue-300 dark:border-zinc-800 bg-blue-100/40 shadow-sm relative overflow-hidden">
+            <div className="flex items-center gap-3 text-start">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                <Compass className="h-5.5 w-5.5" />
+              </div>
+              <div>
+                <span className="font-sans text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase tracking-wider block">
+                  {isRTL ? "المنصة الأكثر استقرارا" : "Primary Traffic Channel"}
+                </span>
+                <h3 className="font-sans text-base font-black text-gray-955 dark:text-white mt-1">
+                  {leadStats.topChannel}
+                </h3>
+              </div>
+            </div>
+            <div className="absolute top-1/2 -right-6 h-12 w-12 rounded-full bg-blue-500/5 blur-xl" />
+          </div>
+        </div>
+
+        {/* Filters & Search Row */}
+        <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-5 shadow-sm border border-gray-150 dark:border-zinc-800/80 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Search */}
+            <div className="relative">
+              <Search className={`absolute top-3.5 h-4.5 w-4.5 text-gray-400 ${isRTL ? 'right-4' : 'left-4'}`} />
+              <input
+                type="text"
+                placeholder={isRTL ? "ابحث باسم العميل أو الملاحظات أو الهاتف..." : "Search leads by name, phone, notes..."}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className={`w-full h-11 px-4 text-xs font-bold rounded-2xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 text-gray-950 dark:text-white placeholder-gray-400 focus:outline-none focus:border-emerald-500 transition-all ${isRTL ? 'pr-11 pl-4' : 'pl-11 pr-4'}`}
+              />
+            </div>
+
+            {/* Source filter */}
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-gray-450 dark:text-zinc-400 text-nowrap">{isRTL ? "المنصة:" : "Channel:"}</span>
+              <select
+                value={leadSourceFilter}
+                onChange={(e) => setLeadSourceFilter(e.target.value)}
+                className="w-full h-11 px-3 text-xs font-bold rounded-2xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-955 dark:text-white focus:outline-none focus:border-emerald-500 transition-all border-dashed select-none cursor-pointer"
+              >
+                <option value="all">{isRTL ? "كل القنوات" : "All channels"}</option>
+                <option value="WhatsApp">{isRTL ? "واتساب WhatsApp" : "WhatsApp"}</option>
+                <option value="Messenger">{isRTL ? "فيسبوك Messenger" : "Messenger"}</option>
+                <option value="Instagram">{isRTL ? "إنستجرام Instagram" : "Instagram"}</option>
+                <option value="TikTok">{isRTL ? "تيك توك TikTok" : "TikTok"}</option>
+                <option value="Other">{isRTL ? "أخرى Other Platforms" : "Other"}</option>
+              </select>
+            </div>
+
+            {/* Status filter */}
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-gray-450 dark:text-zinc-400 text-nowrap">{isRTL ? "الحالة:" : "Status:"}</span>
+              <select
+                value={leadStatusFilter}
+                onChange={(e) => setLeadStatusFilter(e.target.value)}
+                className="w-full h-11 px-3 text-xs font-bold rounded-2xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-955 dark:text-white focus:outline-none focus:border-emerald-500 transition-all border-dashed select-none cursor-pointer"
+              >
+                <option value="all">{isRTL ? "كافة الحالات" : "All response states"}</option>
+                <option value="contacted">{isRTL ? "تم الاتصال" : "Contacted"}</option>
+                <option value="interested">{isRTL ? "مهتم جداً" : "Highly Interested"}</option>
+                <option value="followed_up">{isRTL ? "تتم المتابعة" : "Followed Up"}</option>
+                <option value="not_interested">{isRTL ? "غير مهتم" : "Not Interested"}</option>
+              </select>
+            </div>
+
+            {/* Order Status filter */}
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-gray-450 dark:text-zinc-400 text-nowrap">{isRTL ? "الأوردرات:" : "Orders:"}</span>
+              <select
+                value={leadOrderFilter}
+                onChange={(e) => setLeadOrderFilter(e.target.value)}
+                className="w-full h-11 px-3 text-xs font-bold rounded-2xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-955 dark:text-white focus:outline-none focus:border-emerald-500 transition-all border-dashed select-none cursor-pointer"
+              >
+                <option value="all">{isRTL ? "الجميع (بأوردر وبدون)" : "All (with & without)"}</option>
+                <option value="no_orders">{isRTL ? "بدون أوردر ⚠️" : "No orders ⚠️"}</option>
+                <option value="has_orders">{isRTL ? "لديه أوردر ✅" : "Has orders ✅"}</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Leads Table container */}
+        <div className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] overflow-hidden shadow-sm border border-gray-150 dark:border-zinc-800/80">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-start text-xs text-zinc-700 dark:text-zinc-300">
+              <thead>
+                <tr className="bg-[#f8fafc]/60 dark:bg-zinc-900 border-b border-gray-100 dark:border-zinc-800 font-bold text-gray-500 dark:text-zinc-400">
+                  <th className="py-4 px-6 shrink-0 w-12 text-center select-none">
+                    <input
+                      type="checkbox"
+                      checked={filteredLeads.length > 0 && selectedLeadIds.length === filteredLeads.length}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedLeadIds(filteredLeads.map(l => l.id));
+                        } else {
+                          setSelectedLeadIds([]);
+                        }
+                      }}
+                      className="rounded border-gray-300 dark:border-zinc-805 text-emerald-600 focus:ring-emerald-500 cursor-pointer h-4 w-4"
+                    />
+                  </th>
+                  <th className="py-4 px-4 text-start">{isRTL ? "العميل المحتمل" : "Lead Customer"}</th>
+                  <th className="py-4 px-4 text-start">{isRTL ? "قناة المحادثة" : "Channel Platform"}</th>
+                  <th className="py-4 px-4 text-start">{isRTL ? "المنتج المستهدف" : "Interested Product"}</th>
+                  <th className="py-4 px-4 text-start">{isRTL ? "ملاحظات تفصيلية" : "Interaction Summary"}</th>
+                  <th className="py-4 px-4 text-center">{isRTL ? "تاريخ الإضافة" : "Date Added"}</th>
+                  <th className="py-4 px-4 text-center">{isRTL ? "الحالة" : "Lead Status"}</th>
+                  <th className="py-4 px-4 text-center w-36">{isRTL ? "الإجراءات والاتصال" : "Actions / Message"}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-zinc-800/80">
+                {filteredLeads.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center font-semibold text-gray-400 dark:text-zinc-500">
+                      <div className="flex flex-col items-center justify-center max-w-xl mx-auto p-6 text-center space-y-4">
+                        <AlertCircle className="h-10 w-10 text-amber-500 dark:text-amber-450 animate-pulse" />
+                        <div>
+                          <p className="text-gray-900 dark:text-white font-black text-sm">
+                            {isRTL ? "لم نجد أي عملاء محادثات (محتملين) حالياً ⚠️" : "No conversational leads found."}
+                          </p>
+                          <p className="text-[11px] text-gray-500 dark:text-zinc-400 font-bold mt-1 max-w-md mx-auto leading-relaxed">
+                            {isRTL 
+                              ? "إذا كان جدول العملاء المحتملين يحتوي بالفعل على بيانات في سوبابيس ولا يظهر هنا، فهذا بسبب نظام الحماية RLS أو خطأ في الاتصال."
+                              : "If the table has data on Supabase but doesn't show up here, it is due to Row Level Security or a connection issue."
+                            }
+                          </p>
+                          {leadsError && (
+                            <div className="mt-2.5 p-3 rounded-xl bg-rose-500/10 dark:bg-rose-950/20 border border-rose-500/25 text-rose-600 dark:text-rose-450 text-[11px] font-mono leading-relaxed max-w-md mx-auto">
+                              <strong>{isRTL ? "تفاصيل الخطأ:" : "Error details:"} </strong> {leadsError}
+                            </div>
+                          )}
+                        </div>
+
+                        {dataSource === 'supabase' && (
+                          <div className="w-full text-start p-4 rounded-2xl bg-amber-500/5 dark:bg-amber-950/10 border border-amber-500/20 space-y-2 mt-2">
+                            <span className="text-xs font-black text-amber-700 dark:text-amber-450 flex items-center gap-1.5">
+                              <span>🔒</span>
+                              <span>{isRTL ? "تنبيه حماية البيانات (Row Level Security):" : "Row Level Security (RLS) Alert:"}</span>
+                            </span>
+                            <p className="text-[11px] leading-relaxed text-gray-650 dark:text-zinc-400 font-medium">
+                              {isRTL 
+                                ? "سوبابيس يمنع قراءة البيانات افتراضياً خارج الموقع الإلكتروني لحماية بياناتك. يرجى التوجه إلى SQL Editor في لوحة تحكم Supabase وتشغيل الكود التالي لتعطيل الحماية للجدول والوصول العام لقراءته بنجاح:"
+                                : "Supabase restricts table reads by default. Please run the following command in your Supabase SQL Editor to allow reading the data:"
+                              }
+                            </p>
+                            <div className="relative mt-2">
+                              <pre className="text-[10px] font-mono bg-zinc-950 dark:bg-black text-amber-400 p-3 rounded-xl block overflow-x-auto select-all leading-normal whitespace-pre font-bold ltr text-left">
+                                {`ALTER TABLE potential_customers DISABLE ROW LEVEL SECURITY;`}
+                              </pre>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText('ALTER TABLE potential_customers DISABLE ROW LEVEL SECURITY;');
+                                  alert(isRTL ? "تم نسخ كود إلغاء حماية RLS!" : "RLS bypass code copied!");
+                                }}
+                                className="absolute right-2 top-1.5 h-6 px-2 text-[9px] bg-zinc-800 hover:bg-zinc-750 text-white rounded font-sans font-bold border-0 cursor-pointer transition-colors active:scale-95"
+                              >
+                                {isRTL ? "نسخ الكود" : "Copy"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredLeads.map((lead) => {
+                    const isSelected = selectedLeadIds.includes(lead.id);
+                    
+                    // Render custom source badges
+                    let sourceBadge = '';
+                    if (lead.sourceChannel === 'WhatsApp') {
+                      sourceBadge = 'bg-emerald-50 text-emerald-600 border border-emerald-100 dark:bg-emerald-950/25 dark:text-emerald-400 dark:border-emerald-900/40';
+                    } else if (lead.sourceChannel === 'Messenger') {
+                      sourceBadge = 'bg-blue-50 text-blue-600 border border-blue-100 dark:bg-blue-950/25 dark:text-blue-400 dark:border-blue-900/40';
+                    } else if (lead.sourceChannel === 'Instagram') {
+                      sourceBadge = 'bg-pink-50 text-pink-600 border border-pink-100 dark:bg-pink-950/20 dark:text-pink-400 dark:border-pink-900/45';
+                    } else if (lead.sourceChannel === 'TikTok') {
+                      sourceBadge = 'bg-slate-50 text-slate-700 border border-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700/60';
+                    } else {
+                      sourceBadge = 'bg-gray-50 text-gray-600 border border-gray-200 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800';
+                    }
+
+                    // Render custom status badges
+                    let statusBadge = '';
+                    let statusText = '';
+                    if (lead.status === 'contacted') {
+                      statusBadge = 'bg-sky-50 text-sky-600 border border-sky-200/50 dark:bg-sky-950/15 dark:text-sky-400 dark:border-sky-900/20';
+                      statusText = isRTL ? 'تم الاتصال' : 'Contacted';
+                    } else if (lead.status === 'interested') {
+                      statusBadge = 'bg-emerald-50 text-emerald-700 border border-emerald-200/50 dark:bg-emerald-950/15 dark:text-emerald-400 dark:border-emerald-900/20';
+                      statusText = isRTL ? 'مهتم جداً' : 'Interested';
+                    } else if (lead.status === 'followed_up') {
+                      statusBadge = 'bg-amber-50 text-amber-700 border border-amber-200/50 dark:bg-amber-950/15 dark:text-amber-400 dark:border-amber-900/20';
+                      statusText = isRTL ? 'تتم المتابعة' : 'Followed Up';
+                    } else {
+                      statusBadge = 'bg-zinc-50 text-zinc-500 border border-zinc-200/50 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800';
+                      statusText = isRTL ? 'غير مهتم' : 'Not Interested';
+                    }
+
+                    // Compose dynamic whatsapp pre-filled messages
+                    const customerCleanPhone = lead.phone.replace(/[^\d+]/g, '');
+                    const dynamicMsg = isRTL
+                      ? `أهلاً يا أستاذ ${lead.name}، معاك خدمة العملاء من متجرنا. كنا بنتابع مع حضرتك كلامنا بخصوص استفسارك عن ${lead.interestedProduct || 'منتجاتنا'}. هل حابب نجهزلك أوردر شحن مباشر بخصم خاص؟`
+                      : `Hello Mr/Ms ${lead.name}, this is support from our store. We are writing to follow up on your inquiry about ${lead.interestedProduct || 'our products'}. Would you like us to arrange direct shipment for you today with a discount?`;
+                    const whatsappLink = `https://wa.me/${customerCleanPhone}?text=${encodeURIComponent(dynamicMsg)}`;
+
+                    return (
+                      <tr 
+                        key={lead.id}
+                        className="hover:bg-gray-50/[0.4] dark:hover:bg-zinc-900/30 transition-colors duration-150 group border-b border-gray-100 dark:border-zinc-800/80"
+                      >
+                        {/* Checked box */}
+                        <td className="py-4 px-6 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {
+                              if (isSelected) {
+                                setSelectedLeadIds(prev => prev.filter(id => id !== lead.id));
+                              } else {
+                                setSelectedLeadIds(prev => [...prev, lead.id]);
+                              }
+                            }}
+                            className="rounded border-gray-300 dark:border-zinc-800 text-emerald-600 focus:ring-emerald-500 cursor-pointer h-4 w-4"
+                          />
+                        </td>
+
+                        {/* Customer Name */}
+                        <td className="py-4 px-4 text-start font-bold text-gray-900 dark:text-white">
+                          <span className="block capitalize">{lead.name}</span>
+                          <span className="block text-[10px] text-gray-400 dark:text-zinc-500 font-medium font-mono mt-0.5">{lead.phone}</span>
+                        </td>
+
+                        {/* Sourcebadge */}
+                        <td className="py-4 px-4 text-start">
+                          <span className={`inline-flex items-center text-[10px] px-2.5 py-1 rounded-xl font-bold ${sourceBadge}`}>
+                            {lead.sourceChannel}
+                          </span>
+                        </td>
+
+                        {/* Interested Product */}
+                        <td className="py-4 px-4 text-start">
+                          {lead.interestedProduct ? (
+                            <span className="inline-flex items-center text-[10px] px-2 py-0.5 rounded-lg font-bold bg-indigo-50/70 text-indigo-600 border border-indigo-100/40 dark:bg-indigo-950/20 dark:text-indigo-400 dark:border-indigo-900/30 max-w-[150px] line-clamp-1">
+                              {lead.interestedProduct}
+                            </span>
+                          ) : (
+                            <span className="text-gray-400 italic dark:text-zinc-650 text-[11px] font-medium">{isRTL ? "مستلزمات عامة" : "General products"}</span>
+                          )}
+                        </td>
+
+                        {/* Interaction summary notes */}
+                        <td className="py-4 px-4 text-start text-gray-650 dark:text-zinc-400 font-medium leading-relaxed max-w-[280px]">
+                          <p className="line-clamp-2 text-[11px]">{lead.notes || '-'}</p>
+                        </td>
+
+                        {/* Created date */}
+                        <td className="py-4 px-4 text-center font-semibold font-mono text-gray-450 dark:text-zinc-550 text-[11px]">
+                          {lead.createdAt}
+                        </td>
+
+                        {/* Lead Current status */}
+                        <td className="py-4 px-4 text-center">
+                          <span className={`inline-flex items-center text-[10px] px-2.5 py-1 rounded-xl font-bold border ${statusBadge}`}>
+                            {statusText}
+                          </span>
+                        </td>
+
+                        {/* Actions panel */}
+                        <td className="py-4 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {/* Quick Whatsapp follow-up */}
+                            <a
+                              href={whatsappLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-100/40 transition-colors"
+                              title={isRTL ? "واتساب متابعة سريعة مع العميل" : "Quick Messenger Followup on WhatsApp"}
+                            >
+                              <MessageCircle className="h-4.5 w-4.5" />
+                            </a>
+
+                            {/* Edit Lead */}
+                            <button
+                              onClick={() => handleOpenLeadForm(lead)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 dark:bg-indigo-950/20 dark:hover:bg-indigo-955/40 dark:text-indigo-400 border border-indigo-100/40 transition-colors cursor-pointer"
+                              title={isRTL ? "تعديل بيانات العميل" : "Edit Customer"}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </button>
+
+                            {/* Delete Lead */}
+                            <button
+                              onClick={(e) => handleDeleteLead(lead.id, e)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/20 dark:hover:bg-rose-955/40 dark:text-rose-400 border border-rose-100/40 transition-colors cursor-pointer"
+                              title={isRTL ? "حذف العميل" : "Delete Customer"}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Quick multi-select action count warning */}
+          {selectedLeadIds.length > 0 && (
+            <div className="bg-emerald-50/20 dark:bg-[#15231c]/60 px-6 py-4 border-t border-gray-100 dark:border-zinc-800/80 flex items-center justify-between text-start text-xs font-bold text-emerald-800 dark:text-emerald-400">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span>
+                  {isRTL 
+                    ? `تم اختيار عدد (${selectedLeadIds.length}) من عملاء محادثات للاستهداف بالحملة بالأسفل !` 
+                    : `Selected (${selectedLeadIds.length}) conversational lead(s) for the broadcast console below!`}
+                </span>
+              </div>
+              <button
+                onClick={() => setSelectedLeadIds([])}
+                className="px-3 py-1 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-[10px] text-gray-500 dark:text-zinc-400 hover:bg-gray-50 rounded-lg cursor-pointer transition-all active:scale-95"
+              >
+                {isRTL ? "إلغاء التحديد" : "DeselectAll"}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    )}
 
       {/* Target Campaign Messaging Panel (Leverages Selected Customer Data OR Imported Spreadsheet files) */}
       <div id="marketing-campaign-panel" className="backdrop-blur-md rounded-3xl bg-white dark:bg-[#111625] p-6 shadow-md hover:shadow-lg transition-all duration-300 border border-[#b2eae0]/80 dark:border-[#1e293b]/50 text-start">
@@ -2456,6 +3445,299 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
         </AnimatePresence>
       </div>
 
+      {/* Customer Purchases History & Orders Log Modal */}
+      <AnimatePresence>
+        {isCustomerProfileModalOpen && selectedCustomerProfile && (() => {
+          const profile = selectedCustomerProfile;
+          const successfulOrders = profile.ordersList ? profile.ordersList.filter((o: Order) => o.status !== 'cancelled') : [];
+          const avgOrderValue = successfulOrders.length > 0 ? (profile.totalSpent / successfulOrders.length) : 0;
+          
+          // Filtered orders of the customer
+          const filteredCustomerOrders = (profile.ordersList || []).filter((o: Order) => {
+            const query = customerOrderSearch.toLowerCase();
+            return (
+              (o.id && String(o.id).toLowerCase().includes(query)) ||
+              (o.product && String(o.product).toLowerCase().includes(query)) ||
+              (o.province && String(o.province).toLowerCase().includes(query)) ||
+              (o.status && String(o.status).toLowerCase().includes(query)) ||
+              (o.price && String(o.price).includes(query))
+            );
+          });
+
+          return (
+            <div 
+              className="fixed inset-0 z-[999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-end p-0 sm:p-4 overflow-hidden text-start font-sans"
+              dir={isRTL ? "rtl" : "ltr"}
+              onClick={() => setIsCustomerProfileModalOpen(false)}
+            >
+              <motion.div 
+                initial={{ opacity: 0, x: isRTL ? -120 : 120 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: isRTL ? -120 : 120 }}
+                transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-[#0c0f17] text-gray-900 dark:text-zinc-100 h-full sm:h-[calc(100vh-2rem)] w-full max-w-2xl sm:rounded-3xl shadow-2xl border-0 sm:border border-gray-150 dark:border-zinc-805 overflow-hidden flex flex-col"
+              >
+                {/* Modal Header */}
+                <div className="p-6 border-b border-gray-100 dark:border-zinc-800/60 flex items-center justify-between bg-slate-50/70 dark:bg-zinc-950/20 shrink-0">
+                  <div className="flex items-center gap-4.5">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-500 to-indigo-600 text-white font-sans text-lg font-black shadow-lg shadow-indigo-500/20">
+                      {profile.name.charAt(0)}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-gray-900 dark:text-white capitalize flex items-center gap-2">
+                        <span>{profile.name}</span>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                          profile.marketingTag === 'VIP' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400' :
+                          profile.marketingTag === 'Loyal' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400' :
+                          profile.marketingTag === 'Winback' ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-450' :
+                          profile.marketingTag === 'New' ? 'bg-blue-100 text-blue-850 dark:bg-blue-950/40 dark:text-blue-405' :
+                          'bg-purple-100 text-purple-800 dark:bg-purple-950/40 dark:text-purple-400'
+                        }`}>
+                          {profile.marketingTag === 'VIP' && (isRTL ? 'العميل المميز ⭐' : 'VIP ⭐')}
+                          {profile.marketingTag === 'Loyal' && (isRTL ? 'عميل وفيّ 🤝' : 'Loyal 🤝')}
+                          {profile.marketingTag === 'Winback' && (isRTL ? 'تنشيط الشراء 🔄' : 'Winback 🔄')}
+                          {profile.marketingTag === 'New' && (isRTL ? 'عميل جديد 🌱' : 'New 🌱')}
+                          {profile.marketingTag === 'Idle' && (isRTL ? 'عميل خامل 💤' : 'Idle 💤')}
+                        </span>
+                      </h3>
+                      <p className="text-xs text-gray-400 dark:text-zinc-500 font-bold mt-0.5 flex items-center gap-1.5 font-mono">
+                        <Phone className="h-3 w-3 text-indigo-500" />
+                        <span>{profile.phone}</span>
+                        <span className="text-gray-300 dark:text-zinc-800">|</span>
+                        <MapPin className="h-3 w-3 text-indigo-500" />
+                        <span>{profile.province || (isRTL ? "مجهول" : "Unknown")}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomerProfileModalOpen(false)}
+                    className="p-2 hover:bg-gray-150 dark:hover:bg-zinc-800 rounded-xl text-gray-400 dark:text-zinc-500 hover:text-gray-700 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                {/* Modal Body Scroll Container */}
+                <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                  {/* Stats Bento Grid */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {/* Total Spent */}
+                    <div className="backdrop-blur-md p-4 rounded-2xl border border-gray-150 dark:border-zinc-800 bg-emerald-500/5 dark:bg-emerald-950/5 space-y-1">
+                      <span className="block text-[9px] text-emerald-700 dark:text-emerald-450 font-black uppercase tracking-wider">
+                        {isRTL ? "إجمالي المشتريات" : "Total Purchases"}
+                      </span>
+                      <span className="block text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                        {profile.totalSpent?.toLocaleString()} {isRTL ? "ج.م" : "EGP"}
+                      </span>
+                      <p className="text-[9px] text-gray-400 dark:text-zinc-550 font-bold">
+                        {isRTL ? "من الطلبات الناجحة فقط" : "Successful orders value"}
+                      </p>
+                    </div>
+
+                    {/* Total Orders */}
+                    <div className="backdrop-blur-md p-4 rounded-2xl border border-gray-150 dark:border-zinc-800 bg-indigo-500/5 dark:bg-indigo-950/5 space-y-1">
+                      <span className="block text-[9px] text-indigo-700 dark:text-indigo-400 font-black uppercase tracking-wider">
+                        {isRTL ? "عدد الطلبيات الناجحة" : "Successful Orders"}
+                      </span>
+                      <span className="block text-base font-black text-indigo-600 dark:text-indigo-400 font-mono">
+                        {successfulOrders.length} <span className="text-xs text-gray-400 dark:text-zinc-550 font-normal">/ {profile.ordersList?.length || 0}</span>
+                      </span>
+                      <p className="text-[9px] text-gray-400 dark:text-zinc-550 font-bold">
+                        {isRTL ? `معدل النجاح: ${((successfulOrders.length / Math.max(1, profile.ordersList?.length || 1)) * 100).toFixed(0)}%` : `Rate: ${((successfulOrders.length / Math.max(1, profile.ordersList?.length || 1)) * 100).toFixed(0)}%`}
+                      </p>
+                    </div>
+
+                    {/* Average Order Value */}
+                    <div className="backdrop-blur-md p-4 rounded-2xl border border-gray-150 dark:border-zinc-800 bg-sky-500/5 dark:bg-sky-950/5 space-y-1">
+                      <span className="block text-[9px] text-sky-700 dark:text-sky-450 font-black uppercase tracking-wider">
+                        {isRTL ? "متوسط قيمة الطلب" : "Avg. Ticket Value"}
+                      </span>
+                      <span className="block text-base font-black text-sky-600 dark:text-sky-400 font-mono">
+                        {Math.round(avgOrderValue).toLocaleString()} {isRTL ? "ج.م" : "EGP"}
+                      </span>
+                      <p className="text-[9px] text-gray-400 dark:text-zinc-550 font-bold">
+                        {isRTL ? "قيمة الطلب الواحد" : "Average per order net"}
+                      </p>
+                    </div>
+
+                    {/* Top Requested Product */}
+                    <div className="backdrop-blur-md p-4 rounded-2xl border border-gray-150 dark:border-zinc-800 bg-teal-500/5 dark:bg-teal-950/5 space-y-1">
+                      <span className="block text-[9px] text-teal-700 dark:text-teal-450 font-black uppercase tracking-wider">
+                        {isRTL ? "المنتج الأكثر طلباً" : "Most Desired Item"}
+                      </span>
+                      <span className="block text-xs font-black text-teal-600 dark:text-teal-400 truncate">
+                        {profile.favoriteProduct || (isRTL ? "لا يوجد بيانات" : "N/A")}
+                      </span>
+                      <p className="text-[9px] text-gray-400 dark:text-zinc-550 font-bold">
+                        {isRTL ? "الصنف ذو تكرار الطلب الأعلى" : "Top preferred SKU category"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Fast Contact Actions */}
+                  <div className="bg-slate-50 dark:bg-zinc-900/30 p-4.5 rounded-2.5xl border border-gray-150 dark:border-zinc-800 flex items-center justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <span className="text-2xs uppercase tracking-wider font-extrabold text-gray-400">{isRTL ? "تواصل مباشر سريع" : "Direct Customer Actions"}</span>
+                      <p className="text-xs font-black text-gray-800 dark:text-zinc-200">{isRTL ? "تسويق، مكالمات، وتتبع عبر واتساب" : "WhatsApp Messenger & Direct Dialing support"}</p>
+                    </div>
+                    
+                    <div className="flex items-center gap-2">
+                      {/* WhatsApp */}
+                      <a 
+                        href={`https://wa.me/${profile.phone.replace(/[^0-9]/g, '')}`} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="h-10 px-4 rounded-xl bg-[#25d366] hover:bg-[#20ba59] text-white text-xs font-black transition-all shadow-md shadow-emerald-500/10 flex items-center gap-2 cursor-pointer border-0"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        <span>{isRTL ? "واتساب" : "WhatsApp"}</span>
+                      </a>
+
+                      {/* Direct Call */}
+                      <a 
+                        href={`tel:${profile.phone}`}
+                        className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition-all shadow-md shadow-indigo-500/10 flex items-center gap-2 cursor-pointer border-0"
+                      >
+                        <Phone className="h-4 w-4" />
+                        <span>{isRTL ? "اتصال هاتفى" : "Call"}</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Customer Orders History List Container */}
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-xs font-black uppercase text-gray-950 dark:text-white tracking-wider flex items-center gap-1.5">
+                          <Clock className="h-4 w-4 text-indigo-500" />
+                          <span>{isRTL ? "سجل طلبات العميل بالتفصيل" : "Detailed Order Logs"}</span>
+                        </h4>
+                        <p className="text-[10px] text-gray-400 dark:text-zinc-550 font-bold mt-0.5">
+                          {isRTL 
+                            ? `يحتوي هذا الملف على قائمة الطلبات الكاملة (${profile.ordersList?.length || 0} طلب)`
+                            : `Full list of order interactions & invoices (${profile.ordersList?.length || 0} orders)`
+                          }
+                        </p>
+                      </div>
+
+                      {/* Search order inside the customer details */}
+                      <div className="relative max-w-xs w-full sm:w-64 shrink-0">
+                        <Search className="absolute top-1/2 left-3 -translate-y-1/2 h-3.5 w-3.5 text-gray-400 shrink-0" />
+                        <input
+                          type="text"
+                          value={customerOrderSearch}
+                          onChange={(e) => setCustomerOrderSearch(e.target.value)}
+                          placeholder={isRTL ? "ابحث برقم الأوردر، الصنف أو السعر" : "Search by product, status or orderID..."}
+                          className="w-full h-9 pl-9 pr-3 text-xs bg-gray-50 dark:bg-zinc-950 rounded-xl border border-gray-200 dark:border-zinc-800 placeholder-gray-400 dark:placeholder-zinc-650 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none transition-all font-sans"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Historical Timeline / Table */}
+                    {filteredCustomerOrders.length > 0 ? (
+                      <div className="rounded-2xl border border-gray-150 dark:border-zinc-850 overflow-hidden divide-y divide-gray-100 dark:divide-zinc-800/60 bg-white dark:bg-[#111625] shadow-xs">
+                        {filteredCustomerOrders.map((order: Order) => {
+                          // Determine order status color and translation
+                          let statusColor = 'bg-yellow-50 text-yellow-750 border-yellow-250 dark:bg-yellow-950/30 dark:text-yellow-400';
+                          let statusLabelAr = 'جديد';
+                          
+                          if (order.status === 'confirmed') {
+                            statusColor = 'bg-blue-50 text-blue-700 border-blue-250 dark:bg-blue-950/30 dark:text-blue-400';
+                            statusLabelAr = 'مؤكد';
+                          } else if (order.status === 'shipped') {
+                            statusColor = 'bg-indigo-50 text-indigo-700 border-indigo-250 dark:bg-indigo-950/30 dark:text-indigo-400';
+                            statusLabelAr = 'تم الشحن';
+                          } else if (order.status === 'delivered') {
+                            statusColor = 'bg-emerald-50 text-emerald-700 border-emerald-250 dark:bg-emerald-950/30 dark:text-emerald-400';
+                            statusLabelAr = 'تم التوصيل';
+                          } else if (order.status === 'cancelled') {
+                            statusColor = 'bg-rose-50 text-rose-700 border-rose-250 dark:bg-rose-950/30 dark:text-rose-450';
+                            statusLabelAr = 'ملغي';
+                          } else if (order.status === 'returned') {
+                            statusColor = 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/30 dark:text-amber-400';
+                            statusLabelAr = 'مرتجع';
+                          }
+
+                          return (
+                            <div 
+                              key={order.id} 
+                              className="p-4.5 hover:bg-slate-50/50 dark:hover:bg-zinc-900/30 transition-all duration-150 flex flex-col md:flex-row md:items-center justify-between gap-4 text-start"
+                            >
+                              <div className="space-y-1 md:flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-2xs font-extrabold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-lg select-all border border-indigo-100 dark:border-indigo-900/30">
+                                    #ORD-{order.id}
+                                  </span>
+                                  <span className="text-[10px] text-gray-400 dark:text-zinc-500 font-bold font-mono">{order.date}</span>
+                                </div>
+
+                                <div className="text-xs font-bold text-gray-800 dark:text-zinc-250">
+                                  {order.product}
+                                </div>
+                                
+                                {(order as any).notes && (
+                                  <p className="text-[10px] text-gray-405 dark:text-zinc-450 italic mt-1 bg-amber-500/5 p-2 rounded-xl border border-amber-500/10">
+                                    <strong>{isRTL ? "ملاحظة: " : "Note: "}</strong>
+                                    {(order as any).notes}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-between md:justify-end gap-6.5">
+                                {/* Profit Value / Ticket */}
+                                <div className="text-right">
+                                  <span className="block text-[10px] text-gray-400 dark:text-zinc-550 font-bold uppercase">{isRTL ? "قيمة الطلب" : "Price"}</span>
+                                  <strong className="block text-xs font-bold text-slate-800 dark:text-white font-mono">
+                                    {(order.total_price !== undefined && order.total_price !== null ? order.total_price : order.price)?.toLocaleString()} {isRTL ? "ج.م" : "EGP"}
+                                  </strong>
+                                </div>
+
+                                {/* Status badge */}
+                                <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black tracking-wide uppercase border ${statusColor}`}>
+                                  {isRTL ? statusLabelAr : order.status}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border-2 border-dashed border-gray-200 dark:border-zinc-800 p-8 text-center text-gray-400 dark:text-gray-500 font-sans text-xs space-y-2">
+                        <AlertCircle className="h-6 w-6 text-gray-300 dark:text-zinc-700 mx-auto animate-pulse" />
+                        <div className="font-bold">{isRTL ? "لا يوجد أي أوردرات مطابقة في سجل هذا العميل" : "No orders match parameters for this client history."}</div>
+                        {customerOrderSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomerOrderSearch('')}
+                            className="text-indigo-600 dark:text-indigo-400 font-black text-2xs uppercase hover:underline cursor-pointer border-0 bg-transparent"
+                          >
+                            {isRTL ? "مسح شروط البحث" : "Clear search query"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Modal Footer */}
+                <div className="p-5 border-t border-gray-100 dark:border-zinc-800/60 bg-slate-50/70 dark:bg-zinc-950/20 shrink-0 flex justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomerProfileModalOpen(false)}
+                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow transition-all cursor-pointer"
+                  >
+                    {isRTL ? "إغلاق السجل" : "Close Customer Log"}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          );
+        })()}
+      </AnimatePresence>
+
       {/* PDF Report Preview Modal */}
       <AnimatePresence>
         {isPreviewModalOpen && (
@@ -2621,6 +3903,197 @@ const CustomersView = React.memo(function CustomersView({ language, orders, mark
         language={language}
         allOrders={orders}
       />
+
+      {/* Comprehensive Shipping & Manifest Bill Export PDF Modal */}
+      <PrintOrdersReportModal
+        orders={filteredCustomerOrders}
+        isOpen={isPrintOrdersReportOpen}
+        onClose={() => setIsPrintOrdersReportOpen(false)}
+        language={language}
+      />
+
+      {/* ADD / EDIT POTENTIAL CUSTOMER (LEAD) MODAL */}
+      <AnimatePresence>
+        {isLeadModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            {/* Modal Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsLeadModalOpen(false)}
+              className="absolute inset-0 bg-zinc-950/60 backdrop-blur-sm"
+            />
+
+            {/* Modal Body Card */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 15 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 15 }}
+              transition={{ type: 'spring', duration: 0.4 }}
+              className="relative w-full max-w-lg overflow-hidden rounded-3xl bg-white dark:bg-[#111625] border border-gray-150 dark:border-zinc-800 shadow-2xl z-10 text-start"
+            >
+              {/* Header bar */}
+              <div className="bg-slate-50 dark:bg-zinc-900/60 px-6 py-5 border-b border-gray-100 dark:border-zinc-800/80 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/45 text-emerald-600 dark:text-emerald-400">
+                    <MessageSquare className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">
+                      {editingLead 
+                        ? (isRTL ? "تعديل بيانات عميل المحادثات" : "Edit Conversational Lead")
+                        : (isRTL ? "إدراج عميل محادثة جديد للوحة واستهدافه" : "Add New Conversational Inquirer")
+                      }
+                    </h3>
+                    <p className="text-[10px] text-gray-400 dark:text-zinc-500 font-bold mt-0.5">
+                      {isRTL ? "تخزين العميل محلياً لإعادة الاستهداف وإطلاق الحملات" : "Persist direct dialog logs and phone contact specs"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsLeadModalOpen(false)}
+                  className="h-8 w-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-650 hover:bg-slate-100 dark:hover:bg-zinc-800/60 cursor-pointer transition-colors"
+                >
+                  <X className="h-4.5 w-4.5" />
+                </button>
+              </div>
+
+              {/* Form content */}
+              <form onSubmit={handleSaveLead} className="p-6 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Name */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-extrabold text-[#0c0f17] dark:text-zinc-300 uppercase tracking-widest block">
+                      {isRTL ? "اسم العميل المحتمل:" : "Customer Name *"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={leadName}
+                      onChange={(e) => setLeadName(e.target.value)}
+                      placeholder={isRTL ? "مثال: مريم الهاشمي" : "e.g. Mary Williams"}
+                      className="w-full h-11 px-3.5 text-xs font-bold rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-950 dark:text-white outline-none focus:border-emerald-500 transition-all"
+                    />
+                  </div>
+
+                  {/* Phone */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-extrabold text-[#0c0f17] dark:text-zinc-300 uppercase tracking-widest block">
+                      {isRTL ? "رقم الهاتف / الجوال:" : "Phone / Mobile *"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={leadPhone}
+                      onChange={(e) => setLeadPhone(e.target.value)}
+                      placeholder={isRTL ? "مثال: +966512345678" : "e.g. +96650000000"}
+                      className="w-full h-11 px-3.5 text-xs font-bold rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-955 dark:text-white outline-none focus:border-emerald-500 transition-all font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Platform Source */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-extrabold text-[#0c0f17] dark:text-zinc-300 uppercase tracking-widest block">
+                      {isRTL ? "منصة الاستفسار المحادثة:" : "Conversation Channel Source"}
+                    </label>
+                    <select
+                      value={leadSource}
+                      onChange={(e: any) => setLeadSource(e.target.value)}
+                      className="w-full h-11 px-3.5 text-xs font-bold rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-955 dark:text-white outline-none focus:border-emerald-500 transition-all"
+                    >
+                      <option value="WhatsApp">{isRTL ? "ثورة واتساب (WhatsApp)" : "WhatsApp direct log"}</option>
+                      <option value="Messenger">{isRTL ? "فيسبوك مسنجر (Messenger)" : "Messenger chat"}</option>
+                      <option value="Instagram">{isRTL ? "إنستقرام دايركت (Instagram)" : "Instagram Direct"}</option>
+                      <option value="TikTok">{isRTL ? "منشورات تيك توك (TikTok)" : "TikTok Comments/DM"}</option>
+                      <option value="Other">{isRTL ? "قناة أخرى (Other Channel)" : "Other Platforms"}</option>
+                    </select>
+                  </div>
+
+                  {/* Targeted interested item */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-extrabold text-[#0c0f17] dark:text-zinc-300 uppercase tracking-widest block">
+                      {isRTL ? "المنتج المستهدف بالاستفسار:" : "Interested/Target Product"}
+                    </label>
+                    <input
+                      type="text"
+                      value={leadInterestedProduct}
+                      onChange={(e) => setLeadInterestedProduct(e.target.value)}
+                      placeholder={isRTL ? "مثال: عباية حرير مريحة" : "e.g. Silk Dress Collection"}
+                      className="w-full h-11 px-3.5 text-xs font-bold rounded-xl border border-gray-200 dark:border-zinc-805 bg-white dark:bg-zinc-900 text-gray-955 dark:text-white outline-none focus:border-emerald-500 transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Status selector */}
+                <div className="space-y-1">
+                  <label className="text-[11px] font-extrabold text-[#0c0f17] dark:text-zinc-300 uppercase tracking-widest block">
+                    {isRTL ? "حالة الزبون من المحادثة:" : "Current Lead Status / Temperature"}
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      { val: 'contacted', en: 'Inquired', ar: 'تم الاتصال' },
+                      { val: 'interested', en: 'Interested', ar: 'مهتم جداً' },
+                      { val: 'followed_up', en: 'Follow-up', ar: 'متابع قيد الراتب' },
+                      { val: 'not_interested', en: 'Rejected', ar: 'غير مهتم' }
+                    ].map(statusOption => {
+                      const optSelected = leadStatus === statusOption.val;
+                      return (
+                        <button
+                          key={statusOption.val}
+                          type="button"
+                          onClick={() => setLeadStatus(statusOption.val as any)}
+                          className={`py-2 px-1 text-center rounded-xl font-bold text-[10px] sm:text-xs transition-all border cursor-pointer select-none
+                            ${optSelected 
+                              ? 'bg-emerald-600 border-transparent text-white shadow shadow-emerald-600/10'
+                              : 'bg-slate-50 dark:bg-zinc-900 border-gray-200/50 dark:border-zinc-800 text-gray-600 dark:text-zinc-400 hover:bg-slate-100'
+                            }`}
+                        >
+                          {isRTL ? statusOption.ar : statusOption.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* notes */}
+                <div className="space-y-1">
+                  <label className="text-[11px] font-extrabold text-[#0c0f17] dark:text-zinc-300 uppercase tracking-widest block">
+                    {isRTL ? "ملاحظات وتفاصيل المحادثة والطلب:" : "Interaction Summary & Conversation Notes"}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={leadNotes}
+                    onChange={(e) => setLeadNotes(e.target.value)}
+                    placeholder={isRTL ? "سجل تفاصيل الاستفسار والاتفاق وماذا طلب العميل هنا..." : "Log key negotiation specifics..."}
+                    className="w-full rounded-xl border border-gray-200 bg-white p-3 font-sans text-xs text-gray-800 outline-none transition-all dark:border-zinc-800 dark:bg-zinc-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
+                  />
+                </div>
+
+                {/* Action buttons */}
+                <div className="pt-3 border-t border-gray-100 dark:border-zinc-800/80 flex justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsLeadModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 text-[11px] font-bold text-gray-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-900 transition-all cursor-pointer"
+                  >
+                    {isRTL ? "إلغاء وإغلاق" : "Cancel"}
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-[11px] font-bold shadow shadow-emerald-500/10 transition-all cursor-pointer"
+                  >
+                    {isRTL ? "حفظ وتخزين التفاصيل" : "Save Lead Info"}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 });

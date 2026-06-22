@@ -81,6 +81,14 @@ const ProductsView = React.memo(function ProductsView({
   const [formCategoryAr, setFormCategoryAr] = useState('عام');
   const [formCategoryEn, setFormCategoryEn] = useState('General');
 
+  // Optional custom attributes: Sizes, Colors, Weights
+  const [useSizes, setUseSizes] = useState(false);
+  const [formSizes, setFormSizes] = useState('');
+  const [useColors, setUseColors] = useState(false);
+  const [formColors, setFormColors] = useState('');
+  const [useWeight, setUseWeight] = useState(false);
+  const [formWeight, setFormWeight] = useState('');
+
   // Categories list
   const categories = useMemo(() => {
     const list = new Set<string>();
@@ -138,6 +146,13 @@ const ProductsView = React.memo(function ProductsView({
     setFormMinStock(10);
     setFormCategoryAr('إلكترونيات');
     setFormCategoryEn('Electronics');
+    // Reset variants
+    setUseSizes(false);
+    setFormSizes('');
+    setUseColors(false);
+    setFormColors('');
+    setUseWeight(false);
+    setFormWeight('');
     setIsAddModalOpen(true);
   };
 
@@ -152,6 +167,13 @@ const ProductsView = React.memo(function ProductsView({
     setFormMinStock(p.minStock);
     setFormCategoryAr(p.categoryAr || 'عام');
     setFormCategoryEn(p.categoryEn || 'General');
+    // Load variants if present
+    setUseSizes(!!p.sizes);
+    setFormSizes(p.sizes || '');
+    setUseColors(!!p.colors);
+    setFormColors(p.colors || '');
+    setUseWeight(!!p.weight);
+    setFormWeight(p.weight || '');
   };
 
   // Save Add
@@ -168,7 +190,10 @@ const ProductsView = React.memo(function ProductsView({
       stock: Math.max(0, formStock),
       minStock: Math.max(0, formMinStock),
       categoryAr: formCategoryAr,
-      categoryEn: formCategoryEn
+      categoryEn: formCategoryEn,
+      sizes: useSizes ? formSizes : undefined,
+      colors: useColors ? formColors : undefined,
+      weight: useWeight ? formWeight : undefined
     });
     setIsAddModalOpen(false);
   };
@@ -191,7 +216,10 @@ const ProductsView = React.memo(function ProductsView({
       stock: newStock,
       minStock: Math.max(0, formMinStock),
       categoryAr: formCategoryAr,
-      categoryEn: formCategoryEn
+      categoryEn: formCategoryEn,
+      sizes: useSizes ? formSizes : undefined,
+      colors: useColors ? formColors : undefined,
+      weight: useWeight ? formWeight : undefined
     });
 
     // If stock quantity was modified manually during edit, document a manual movement!
@@ -996,9 +1024,27 @@ ALTER TABLE inventory_history DISABLE ROW LEVEL SECURITY;
                               <span className="block text-xs font-bold text-gray-900 dark:text-white capitalize">
                                 {p.name}
                               </span>
-                              <span className="block text-[10px] text-gray-400 dark:text-zinc-500 font-bold uppercase mt-1">
-                                {isRTL ? p.categoryAr : p.categoryEn}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <span className="text-[10px] text-gray-400 dark:text-zinc-500 font-bold uppercase">
+                                  {isRTL ? p.categoryAr : p.categoryEn}
+                                </span>
+                                
+                                {p.sizes && (
+                                  <span className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-blue-50/70 text-blue-600 border border-blue-100/50 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-900/30 font-bold">
+                                    {isRTL ? 'مقاس: ' : 'Size: '}{p.sizes}
+                                  </span>
+                                )}
+                                {p.colors && (
+                                  <span className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-purple-50/70 text-purple-600 border border-purple-100/50 dark:bg-purple-950/20 dark:text-purple-400 dark:border-purple-900/30 font-bold">
+                                    {isRTL ? 'ألوان: ' : 'Colors: '}{p.colors}
+                                  </span>
+                                )}
+                                {p.weight && (
+                                  <span className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-amber-50/70 text-amber-600 border border-amber-500/10 dark:bg-amber-955/15 dark:text-amber-450 dark:border-amber-900/20 font-bold font-sans">
+                                    {isRTL ? 'وزن: ' : 'Wt: '}{p.weight}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -1155,6 +1201,42 @@ ALTER TABLE inventory_history DISABLE ROW LEVEL SECURITY;
                                   {isRTL ? `إجمالي العمليات (${productMovements.length})` : `Total movements (${productMovements.length})`}
                                 </span>
                               </div>
+
+                              {/* Display Custom Attributes in expanded panel if present */}
+                              {(p.sizes || p.colors || p.weight) && (
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 bg-zinc-50 dark:bg-zinc-950/45 rounded-xl border border-gray-100 dark:border-zinc-805/40 text-xs font-semibold">
+                                  {p.sizes && (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="text-[10px] text-indigo-500 font-bold">
+                                        {isRTL ? 'المقاسات المتوفرة' : 'Available Sizes'}
+                                      </span>
+                                      <span className="text-gray-800 dark:text-zinc-350">
+                                        {p.sizes}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {p.colors && (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="text-[10px] text-indigo-500 font-bold">
+                                        {isRTL ? 'الألوان المتاحة' : 'Available Colors'}
+                                      </span>
+                                      <span className="text-gray-800 dark:text-zinc-355">
+                                        {p.colors}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {p.weight && (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="text-[10px] text-indigo-500 font-bold">
+                                        {isRTL ? 'الوزن / السعة المخزنية' : 'Weight / Bulk Capacity'}
+                                      </span>
+                                      <span className="text-gray-800 dark:text-zinc-355">
+                                        {p.weight}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
 
                               <div className="overflow-x-auto rounded-xl border border-indigo-50/50 dark:border-zinc-800/30 bg-[#f8fafc]/50 dark:bg-zinc-950/20">
                                 <table className="w-full border-collapse text-start text-xs text-slate-700 dark:text-zinc-300">
@@ -1639,6 +1721,112 @@ ALTER TABLE inventory_history DISABLE ROW LEVEL SECURITY;
                     />
                   </div>
 
+                </div>
+
+                {/* Custom Optional Attributes Section */}
+                <div className="border-t border-dashed border-gray-150 dark:border-zinc-800/80 pt-4 space-y-3">
+                  <span className="block text-[11px] font-bold text-gray-500 dark:text-zinc-400 uppercase tracking-wider">
+                    {isRTL ? 'خصائص وخيارات المنتج الإضافية (اختيارية)' : 'Additional Product Features (Optional)'}
+                  </span>
+                  
+                  {/* Select checkboxes to activate fields */}
+                  <div className="grid grid-cols-3 gap-2">
+                    {/* Sizes Toggle */}
+                    <label className={`flex flex-col items-center justify-center p-2 text-center rounded-xl border cursor-pointer select-none transition-all ${
+                      useSizes 
+                        ? 'border-indigo-400 bg-indigo-50/40 text-indigo-750 dark:border-indigo-500 dark:bg-indigo-950/20 dark:text-indigo-400' 
+                        : 'border-gray-200/60 bg-white hover:bg-zinc-50 text-gray-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:bg-zinc-805 dark:text-zinc-400'
+                    }`}>
+                      <input 
+                        type="checkbox" 
+                        checked={useSizes} 
+                        onChange={(e) => setUseSizes(e.target.checked)} 
+                        className="sr-only"
+                      />
+                      <span className="text-[11px] font-bold mb-0.5">{isRTL ? 'المقاسات' : 'Sizes'}</span>
+                      <span className="text-[9px] text-gray-400 dark:text-zinc-500 font-medium">S, M, L, XL</span>
+                    </label>
+
+                    {/* Colors Toggle */}
+                    <label className={`flex flex-col items-center justify-center p-2 text-center rounded-xl border cursor-pointer select-none transition-all ${
+                      useColors 
+                        ? 'border-indigo-400 bg-indigo-50/40 text-indigo-750 dark:border-indigo-500 dark:bg-indigo-950/20 dark:text-indigo-400' 
+                        : 'border-gray-200/60 bg-white hover:bg-zinc-50 text-gray-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:bg-zinc-805 dark:text-zinc-400'
+                    }`}>
+                      <input 
+                        type="checkbox" 
+                        checked={useColors} 
+                        onChange={(e) => setUseColors(e.target.checked)} 
+                        className="sr-only"
+                      />
+                      <span className="text-[11px] font-bold mb-0.5">{isRTL ? 'الألوان' : 'Colors'}</span>
+                      <span className="text-[9px] text-gray-400 dark:text-zinc-500 font-medium">أحمر، أسود...</span>
+                    </label>
+
+                    {/* Weight Toggle */}
+                    <label className={`flex flex-col items-center justify-center p-2 text-center rounded-xl border cursor-pointer select-none transition-all ${
+                      useWeight 
+                        ? 'border-indigo-400 bg-indigo-50/40 text-indigo-750 dark:border-indigo-500 dark:bg-indigo-950/20 dark:text-indigo-400' 
+                        : 'border-gray-200/60 bg-white hover:bg-zinc-50 text-gray-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:bg-zinc-805 dark:text-zinc-400'
+                    }`}>
+                      <input 
+                        type="checkbox" 
+                        checked={useWeight} 
+                        onChange={(e) => setUseWeight(e.target.checked)} 
+                        className="sr-only"
+                      />
+                      <span className="text-[11px] font-bold mb-0.5">{isRTL ? 'الأوزان' : 'Weights'}</span>
+                      <span className="text-[9px] text-gray-400 dark:text-zinc-500 font-medium">1 كجم، 500 جرام</span>
+                    </label>
+                  </div>
+
+                  {/* Attributes inputs with conditional rendering */}
+                  <div className="space-y-3 pt-1">
+                    {useSizes && (
+                      <div className="space-y-1.5 animate-fadeIn">
+                        <label className="block text-[10px] font-bold text-gray-500 dark:text-zinc-400">
+                          {isRTL ? 'المقاسات المتاحة (افصل بينها بفاصلة)' : 'Available Sizes (comma separated)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={formSizes}
+                          onChange={(e) => setFormSizes(e.target.value)}
+                          placeholder={isRTL ? 'مثال: S, M, L, XL' : 'e.g. S, M, L, XL'}
+                          className="w-full h-11 px-4 rounded-xl border border-indigo-100 bg-white text-xs text-gray-950 focus:border-indigo-400 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-white"
+                        />
+                      </div>
+                    )}
+
+                    {useColors && (
+                      <div className="space-y-1.5 animate-fadeIn">
+                        <label className="block text-[10px] font-bold text-gray-500 dark:text-zinc-400">
+                          {isRTL ? 'الألوان المتاحة (افصل بينها بفاصلة)' : 'Available Colors (comma separated)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={formColors}
+                          onChange={(e) => setFormColors(e.target.value)}
+                          placeholder={isRTL ? 'مثال: أحمر, أسود, أبيض' : 'e.g. Red, Black, White'}
+                          className="w-full h-11 px-4 rounded-xl border border-indigo-100 bg-white text-xs text-gray-950 focus:border-indigo-400 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-white"
+                        />
+                      </div>
+                    )}
+
+                    {useWeight && (
+                      <div className="space-y-1.5 animate-fadeIn">
+                        <label className="block text-[10px] font-bold text-gray-500 dark:text-zinc-400">
+                          {isRTL ? 'الوزن أو سعة التعبئة' : 'Weight or Packing Capacity'}
+                        </label>
+                        <input
+                          type="text"
+                          value={formWeight}
+                          onChange={(e) => setFormWeight(e.target.value)}
+                          placeholder={isRTL ? 'مثال: 1 كجم أو 500 جرام' : 'e.g. 1 kg or 500g'}
+                          className="w-full h-11 px-4 rounded-xl border border-indigo-100 bg-white text-xs text-gray-950 focus:border-indigo-400 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-white"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Confirmations footer triggers */}

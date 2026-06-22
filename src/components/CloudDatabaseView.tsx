@@ -43,6 +43,7 @@ interface CloudDatabaseViewProps {
   onOrdersChange?: (orders: Order[]) => void;
   parentOrders?: Order[];
   products: Product[];
+  appName?: string;
 }
 
 const CloudDatabaseView = React.memo(function CloudDatabaseView({ 
@@ -51,7 +52,8 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
   onImportToSystem,
   onOrdersChange,
   parentOrders,
-  products
+  products,
+  appName = 'ستار فون'
 }: CloudDatabaseViewProps) {
   // Data State
   const [orders, setOrders] = useState<Order[]>([]);
@@ -552,6 +554,9 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
       if (data) {
         const mapped = data.map(mapDatabaseRow);
         setOrders(mapped);
+        if (onOrdersChange) {
+          onOrdersChange(mapped);
+        }
       }
     } catch (err: any) {
       console.error('Database fetch error with filters and search query:', err);
@@ -564,6 +569,9 @@ const CloudDatabaseView = React.memo(function CloudDatabaseView({
         if (data) {
           const mapped = data.map(mapDatabaseRow);
           setOrders(mapped);
+          if (onOrdersChange) {
+            onOrdersChange(mapped);
+          }
           setError(null);
           return;
         }
@@ -1056,7 +1064,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_nam
     } else if (cleaned.startsWith('1') && cleaned.length === 10) {
       cleaned = '20' + cleaned;
     }
-    const msg = "أهلاً يا فندم مع حضرتك متجر ستار فون 🌹 بنأكد على حضرتك شحن طلبك وهيتم التواصل معاك من خلال المندوب للاستلام.";
+    const msg = `أهلاً يا فندم مع حضرتك متجر ${appName} 🌹 بنأكد على حضرتك شحن طلبك وهيتم التواصل معاك من خلال المندوب للاستلام.`;
     return `https://wa.me/${cleaned}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -1706,7 +1714,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_product_name ON public.orders (product_nam
       <div className="space-y-3 mt-4">
         <h3 className="font-sans text-xs font-bold text-gray-550 dark:text-gray-400 uppercase tracking-widest flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping"></span>
-          <span>{isRTL ? 'شرائح الجمهور المستهدفة لـ "ستار فون" (اضغط للفلترة) 🎯' : '"Star Phone" Target Audience Analytics (Click to filter) 🎯'}</span>
+          <span>{isRTL ? `شرائح الجمهور المستهدفة لـ "${appName}" (اضغط للفلترة) 🎯` : `"${appName}" Target Audience Analytics (Click to filter) 🎯`}</span>
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* VIP Segment Card */}

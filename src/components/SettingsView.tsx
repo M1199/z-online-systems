@@ -381,14 +381,14 @@ const SettingsView = React.memo(function SettingsView({
           </h2>
           <p className="mt-1 font-sans text-xs text-gray-400 dark:text-gray-200">
             {isRTL 
-              ? "قم بضبط المعلمات العامة للتطبيق وتخصيص الملف الشخصي وتوصيلات الـ Webhooks وقاعدة البيانات." 
-              : "Manage dynamic administrator bio, customize interface visuals, webhooks, and background cloud options."}
+              ? "قم بضبط المعلمات العامة للتطبيق وتخصيص هوية المتجر والملف الشخصي للمسؤول." 
+              : "Manage dynamic administrator bio, customize interface visuals, and global store properties."}
           </p>
         </div>
       </div>
 
-      {/* Sub-tab Navigation */}
-      <div className="flex gap-2 border-b border-gray-100 dark:border-gray-800/40 pb-px">
+      {/* Sub-tab Navigation (Hidden Webhooks & Sync) */}
+      <div className="hidden gap-2 border-b border-gray-100 dark:border-gray-800/40 pb-px">
         <button
           type="button"
           onClick={() => setActiveSubTab('general')}
@@ -399,17 +399,6 @@ const SettingsView = React.memo(function SettingsView({
           }`}
         >
           {isRTL ? "إعدادات الهوية والعامة" : "General & Identity Branding"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('server')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 transition-all cursor-pointer ${
-            activeSubTab === 'server' 
-              ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-extrabold' 
-              : 'border-transparent text-gray-400 hover:text-gray-650 dark:hover:text-gray-300'
-          }`}
-        >
-          {isRTL ? "روابط الـ Webhooks والمزامنة" : "API Webhooks & Cloud Databases"}
         </button>
       </div>
 

@@ -50,4 +50,7 @@ export interface Product {
   categoryAr: string;
   categoryEn: string;
   image?: string;
+  sizes?: string; // Optional comma-separated sizes
+  colors?: string; // Optional comma-separated colors
+  weight?: string; // Optional weight (e.g. 1 kg)
 }

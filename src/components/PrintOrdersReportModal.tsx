@@ -1,3 +1,4 @@
+import React, { useState } from 'react';
 import { X, Printer, Receipt, FileText, Calendar, DollarSign, Users, MapPin, Sparkles, Hash, ShoppingBag } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Order } from '../types';
@@ -15,12 +16,70 @@ export default function PrintOrdersReportModal({
   onClose,
   language
 }: PrintOrdersReportModalProps) {
+  const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
+
   if (!isOpen) return null;
 
   const isRTL = language === 'ar';
 
   const handlePrint = () => {
-    window.print();
+    window.focus();
+    setTimeout(() => {
+      window.print();
+    }, 100);
+  };
+
+  const handleDownloadPDF = async () => {
+    setIsDownloadingPDF(true);
+    try {
+      // Dynamically load html2pdf.js from CDN
+      const html2pdf = await new Promise<any>((resolve) => {
+        if ((window as any).html2pdf) {
+          resolve((window as any).html2pdf);
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        script.crossOrigin = 'anonymous';
+        script.onload = () => resolve((window as any).html2pdf);
+        script.onerror = () => resolve(null);
+        document.head.appendChild(script);
+      });
+
+      if (!html2pdf) {
+        alert(isRTL ? "فشل تحميل مكتبة PDF. يرجى التحقق من اتصال الإنترنت." : "Could not load PDF library. Please inspect internet connection.");
+        setIsDownloadingPDF(false);
+        return;
+      }
+
+      const element = document.getElementById('printable-manifest-report');
+      if (!element) {
+        setIsDownloadingPDF(false);
+        return;
+      }
+
+      const fileDate = new Date().toISOString().split('T')[0];
+      const opt = {
+        margin: [12, 12, 12, 12],
+        filename: isRTL ? `تقرير_المبيعات_والبوالص_${fileDate}.pdf` : `sales_orders_report_${fileDate}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { 
+          scale: 2, 
+          useCORS: true,
+          letterRendering: true,
+          scrollX: 0,
+          scrollY: 0
+        },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+
+      // Generate PDF
+      await html2pdf().set(opt).from(element).save();
+    } catch (err) {
+      console.error("PDF download failed:", err);
+    } finally {
+      setIsDownloadingPDF(false);
+    }
   };
 
   const totalRevenue = orders.reduce((sum, o) => sum + o.price, 0);
@@ -83,24 +142,38 @@ export default function PrintOrdersReportModal({
             <div className="flex items-center gap-2">
               <FileText className="h-5 w-5 text-indigo-500 shrink-0" />
               <h3 className="text-xs sm:text-sm font-black text-gray-800 dark:text-white uppercase tracking-wider">
-                {isRTL ? "تصدير وطباعة تقرير المبيعات والبوالص (PDF)" : "Export & Print Orders Logistic Report (PDF)"}
+                {isRTL ? "تصدير وطباعة تقرير المبيعات" : "Export & Print Sales Report"}
               </h3>
             </div>
-            
+
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
+                disabled={isDownloadingPDF}
+                onClick={handleDownloadPDF}
+                className="h-9 px-4 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-750 text-white font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-indigo-500/10 select-none disabled:opacity-75"
+              >
+                {isDownloadingPDF ? (
+                  <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <FileText className="h-4 w-4 text-indigo-200" />
+                )}
+                <span>{isRTL ? "تحميل PDF" : "Download PDF"}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handlePrint}
-                className="h-9 px-4.5 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-indigo-500/10 select-none animate-pulse"
+                className="h-9 px-3.5 rounded-xl bg-gray-150 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-gray-750 dark:text-zinc-200 font-sans text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-gray-250 dark:border-zinc-700"
               >
                 <Printer className="h-4 w-4" />
-                <span>{isRTL ? "تحميل PDF أو طباعة" : "Get PDF / Print"}</span>
+                <span>{isRTL ? "طباعة" : "Print"}</span>
               </button>
 
               <button
                 id="close-print-report-btn"
                 onClick={onClose}
-                className="h-9 w-9 rounded-xl bg-gray-200/50 hover:bg-gray-200 dark:bg-zinc-800/60 dark:hover:bg-zinc-800 flex items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-300 transition-colors cursor-pointer"
+                className="h-9 w-9 rounded-xl bg-gray-200/50 hover:bg-gray-200 dark:bg-zinc-800/60 dark:hover:bg-zinc-850 flex items-center justify-center text-gray-550 hover:text-gray-700 dark:text-gray-300 transition-colors cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -225,7 +298,7 @@ export default function PrintOrdersReportModal({
                           <td className="px-4 py-2.5 font-mono font-black">{o.price.toLocaleString()} {isRTL ? "ج.م" : "EGP"}</td>
                           <td className="px-4 py-2.5 text-center font-sans">
                             <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 border border-slate-200">
-                              {isRTL ? o.status === 'new' ? 'جديد' : o.status === 'confirmed' ? 'مؤكد' : o.status === 'shipped' ? 'مشحون' : o.status === 'delivered' ? 'مستلم' : 'ملغي' : o.status.toUpperCase()}
+                              {isRTL ? o.status === 'new' ? 'جديد' : o.status === 'confirmed' ? 'مؤكد' : o.status === 'shipped' ? 'جاري الشحن' : o.status === 'delivered' ? 'تم التسليم' : o.status === 'returned' ? 'مرتجع' : 'ملغي' : o.status.toUpperCase()}
                             </span>
                           </td>
                         </tr>
