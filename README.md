@@ -1,20 +1,34 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+<div dir="rtl">
+
+# لوحة طلبات ومخزون للمتاجر
+
+لوحة تحكم بالعربي والإنجليزي لأصحاب المتاجر: طلبات، وعملاء، ومخزون، وتقارير. الأسماء والأرقام في الصور تجريبية.
+
+![لوحة الطلبات](docs/orders.jpg)
+
+![التقارير](docs/reports.jpg)
+
+## بتعمل إيه
+
+- متابعة كل طلب من أول ما يوصل لحد التسليم أو المرتجع.
+- المنتجات والمخزون بسعر الجملة والقطاعي، وتنبيه لما الكمية تقل.
+- تقسيم العملاء، زي عملاء VIP والعملاء اللي بقالهم فترة ما طلبوش.
+- تقارير وبوالص شحن للطباعة أو PDF، وتصدير CSV.
+- ربط بقاعدة بيانات Supabase وأوتوميشن n8n.
+
+## التشغيل
+
+محتاج Node.js. انسخ `.env.example` لملف اسمه `.env.local` وحط فيه بيانات مشروعك، وبعدها:
+
 </div>
 
-# Run and deploy your AI Studio app
+```bash
+npm install
+npm run dev
+```
 
-This contains everything you need to run your app locally.
+<div dir="rtl">
 
-View your app in AI Studio: https://ai.studio/apps/7e37fa45-3ff8-43be-b39b-32ad656caa40
+عايز نظام زي ده؟ **[كلمنا على واتساب 01288992922](https://wa.me/201288992922)**
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+</div>
